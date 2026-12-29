@@ -1,0 +1,358 @@
+--- a/README.md
++++ b/README.md
+@@ -6,0 +7,2 @@
++**[Watch the demo video](https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/)**
++
+@@ -29,0 +32,3 @@
++More than the brief asks for: a calendar with drag and drop, several videos planned in one step, views and likes read from YouTube,
++a preview of the YouTube entry, a ready text for outside video tools, and three uploads at the same time.
++
+--- a/app.py
++++ b/app.py
+@@ -27,0 +28,14 @@
++FREE_STORAGE, DAY_LIMIT = 10 * 10 ** 9, 100                                  # Cloudflare R2 and YouTube Data API
++STEPS = {"0": "at the same time", "1": "every day", "2": "every 2 days", "3": "every 3 days", "7": "every week"}
++
++
++def same(a, b):
++    """Compares secrets in constant time. Encoding first, because Urdu letters would stop the comparison."""
++    return secrets.compare_digest(a.encode(), b.encode())
++
++
++def number(text):
++    """A row number from a form. Everything else becomes 0, which never exists."""
++    return int(text) if re.fullmatch(r"[0-9]{1,15}", text or "") else 0
++
++
+@@ -48 +62 @@
+-            if not secrets.compare_digest(sent, session["csrf"]):
++            if not same(sent, session["csrf"]):
+@@ -70 +84 @@
+-        return datetime.fromtimestamp(ts, ZoneInfo(g.user["timezone"])).strftime(form)
++        return datetime.fromtimestamp(ts, ZoneInfo(g.user["timezone"])).strftime(form).replace(" 0", " ").removeprefix("0" if "%p" in form else "")
+@@ -74 +88 @@
+-        return f"{n / 2 ** 20:.1f} MB" if n >= 2 ** 20 else f"{max(n // 1024, 1)} KB"
++        return f"{n / 2 ** 20:.1f} MB" if n >= 2 ** 20 else f"{-(-n // 1024)} KB"
+@@ -83,0 +98 @@
++        a = [x if x < 2 ** 62 else 0 for x in a]
+@@ -90 +105,2 @@
+-    post_of = lambda i: g.db.one(JOINED + " AND p.id=?", g.user["id"], i) or abort(404)                                     # noqa: E731
++    post_of = lambda i: g.db.one(JOINED + " AND p.id=?", g.user["id"], min(i, 2 ** 62)) or abort(404)                        # noqa: E731
++    channel_of = lambda: g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", number(request.form.get("channel")), g.user["id"])  # noqa: E731
+@@ -97 +113 @@
+-        except ValueError:
++        except (ValueError, OverflowError):
+@@ -172 +188,13 @@
+-        return render_template("dashboard.html", rows=rows, count=count, chosen=chosen, week=week, steps=steps, stamp=stamp(posts))
++        now = int(time.time())
++        soon = min((p for p in posts if p["status"] == "scheduled"), key=lambda p: p["publish_at"], default=None)
++        done_posts = [p for p in posts if p["status"] == "successful"]
++        total = {k: sum(p[k] or 0 for p in done_posts) for k in ("views", "likes", "comments")}
++        midnight = datetime.now(ZoneInfo("America/Los_Angeles")).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
++        limits = [("Storage", "GB", done("""SELECT coalesce(sum(size), 0) FROM (SELECT v.size FROM videos v JOIN projects p ON p.id=v.project_id WHERE p.user_id=?1
++                   UNION ALL SELECT i.size FROM images i JOIN projects p ON p.id=i.project_id WHERE p.user_id=?1)"""), FREE_STORAGE),
++                  ("Uploads today", "", g.db.one("SELECT count(*) FROM posts WHERE youtube_id<>'' AND finished>=?", midnight)[0], DAY_LIMIT)]
++        news = g.db.all("""SELECT h.at, h.text, h.post_id, p.title, p.status FROM history h JOIN posts p ON p.id=h.post_id JOIN videos v ON v.id=p.video_id
++                        JOIN projects pr ON pr.id=v.project_id WHERE pr.user_id=? ORDER BY h.id DESC LIMIT 5""", g.user["id"])
++        lost = g.db.all("SELECT c.title, (SELECT count(*) FROM posts WHERE channel_id=c.id AND status='scheduled') AS n FROM channels c WHERE user_id=? AND ok=0", g.user["id"])
++        return render_template("dashboard.html", rows=rows, count=count, chosen=chosen, week=week, steps=steps, stamp=stamp(posts), soon=soon, now=now, total=total, limits=limits, news=news, lost=lost,
++                               best=sorted((p for p in done_posts if p["views"]), key=lambda p: -p["views"])[:5])
+@@ -175 +203 @@
+-        return "|".join(f"{p['id']}{p['status']}{p['progress']}" for p in posts)
++        return "|".join(f"{p['id']}{p['status']}{p['progress']}{p['views'] or ''}" for p in posts)
+@@ -182 +210 @@
+-        return jsonify(stamp=stamp(posts), posts=[{k: p[k] for k in ("id", "title", "status", "progress", "publish_at", "youtube_id", "message")} for p in posts])
++        return jsonify(stamp=stamp(posts), posts=[{k: p[k] for k in ("id", "title", "status", "progress", "publish_at", "youtube_id", "message", "views")} for p in posts])
+@@ -216 +244 @@
+-                               left=[a for a in media.ANGLES if a not in {m["angle"] for m in images}])
++                               left=[a for a in media.ANGLES if a not in {m["angle"] for m in images}], script=media.video_brief(p, [m["angle"] for m in images]))
+@@ -330 +358,2 @@
+-        return render_template("videos.html", rows=rows, q=q, state=state)
++        soon = datetime.now(ZoneInfo(g.user["timezone"])) + timedelta(days=1)
++        return render_template("videos.html", rows=rows, q=q, state=state, steps=STEPS, soon=soon.strftime("%Y-%m-%dT18:00"), channels=g.db.all("SELECT * FROM channels WHERE user_id=? AND ok=1", g.user["id"]))
+@@ -361 +390 @@
+-                m = image_of(int(request.form.get("image") or 0))
++                m = image_of(number(request.form.get("image")))
+@@ -386,0 +416,67 @@
++    def plan(v, ch, at, text=None):
++        pid = g.db.add("posts", video_id=v["id"], channel_id=ch["id"], channel_title=ch["title"], title=v["title"], description=v["description"], tags=v["tags"], visibility=v["visibility"],
++                       publish_at=at, created=int(time.time()))
++        g.db.note(pid, text or f"Scheduled for {when(at)}.")
++        return pid
++
++    @app.post("/videos/series")
++    @member
++    def series():
++        """Plan several videos in one step, for example one every day at 6 PM."""
++        back, ch, step = url_for("videos"), channel_of(), request.form.get("step", "1")
++        rows = [video_of(number(x)) for x in dict.fromkeys(request.form.getlist("video"))][:50][::-1]
++        first = to_utc(field("at"))
++        if not rows or not ch or step not in STEPS or first is None or first <= time.time():
++            return fail("Choose at least one video." if not rows else "Choose a YouTube channel." if not ch else "Choose a start time in the future.", back)
++        for v in rows:
++            problem = media.check_text(v["title"], v["description"], v["tags"])
++            if problem:
++                return fail(f"{v['title'] or v['filename']}: {problem}", back)
++        start = datetime.strptime(field("at"), "%Y-%m-%dT%H:%M")               # days are added to the local time, so 6 PM stays 6 PM
++        for n, v in enumerate(rows):
++            plan(v, ch, to_utc((start + timedelta(days=n * int(step))).strftime("%Y-%m-%dT%H:%M")))
++        flash(f"{len(rows)} videos are planned, {STEPS[step]}, from {when(first)}.", "ok")
++        return redirect(url_for("calendar", month=field("at")[:7]))
++
++    @app.route("/calendar")
++    @member
++    def calendar():
++        zone = ZoneInfo(g.user["timezone"])
++        today = datetime.now(zone).date()
++        try:
++            first = datetime.strptime(request.args.get("month", ""), "%Y-%m").date()
++            first = first if 2000 <= first.year <= 2200 else today.replace(day=1)
++        except ValueError:
++            first = today.replace(day=1)
++        begin, after = first - timedelta(days=first.weekday()), (first + timedelta(days=32)).replace(day=1)
++        days = [begin + timedelta(days=n) for n in range(((after - begin).days + 6) // 7 * 7)]
++        posts = g.db.all(JOINED + " ORDER BY p.publish_at", g.user["id"])
++        by_day = {}
++        for p in posts:
++            by_day.setdefault(datetime.fromtimestamp(p["publish_at"], zone).date(), []).append(p)
++        return render_template("calendar.html", days=[(d, by_day.get(d, [])) for d in days], first=first, today=today, before=(first - timedelta(days=1)).strftime("%Y-%m"),
++                               after=after.strftime("%Y-%m"), stamp=stamp(posts))
++
++    @app.post("/posts/<int:i>/move")
++    @member
++    def post_move(i):
++        """The calendar sends the new day. The time of day stays the same."""
++        p = post_of(i)
++        at = to_utc(field("day", 10) + "T" + when(p["publish_at"], "%H:%M"))
++        if at is None or at <= time.time():
++            return jsonify(error="This time is in the past."), 400
++        if not g.db.run("UPDATE posts SET publish_at=? WHERE id=? AND status='scheduled'", at, i):
++            return jsonify(error="Only scheduled videos can be moved."), 400
++        g.db.note(i, f"Moved to {when(at)}.")
++        return jsonify(ok=when(at))
++
++    @app.post("/results")
++    @member
++    def results():
++        """Read views and likes now instead of waiting for the next round."""
++        if not g.db.one("SELECT 1 FROM posts p JOIN channels c ON c.id=p.channel_id WHERE c.user_id=? AND p.status='successful'", g.user["id"]):
++            return fail("There is no published video yet.", url_for("dashboard"))
++        n = sch.read_numbers(g.user["id"])
++        flash(f"Views and likes of {n} videos were read from YouTube." if n else "YouTube gave no numbers. Try again later.", "ok" if n else "bad")
++        return redirect(url_for("dashboard"))
++
+@@ -391 +487 @@
+-        ch = g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", request.form.get("channel"), g.user["id"])
++        ch = channel_of()
+@@ -398,2 +494 @@
+-        pid = g.db.add("posts", video_id=i, channel_id=ch["id"], channel_title=ch["title"], title=v["title"], description=v["description"], tags=v["tags"], visibility=v["visibility"], publish_at=at, created=int(time.time()))
+-        g.db.note(pid, "Publishing was requested for now." if now else f"Scheduled for {when(at)}.")
++        pid = plan(v, ch, at, "Publishing was requested for now." if now else None)
+@@ -409 +504 @@
+-            ch = g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", request.form.get("channel"), g.user["id"])
++            ch = channel_of()
+@@ -410,0 +506 @@
++                       else "This video is already on YouTube. Press Try again to finish it." if p["youtube_id"]
+@@ -416 +512 @@
+-                         session='', message='', finished=NULL WHERE id=? AND status IN ('scheduled','failed')""", *t.values(), ch["id"], ch["title"], at, i)
++                         session='', message='', finished=NULL WHERE id=? AND youtube_id='' AND status IN ('scheduled','failed')""", *t.values(), ch["id"], ch["title"], at, i)
+@@ -463 +559 @@
+-        if not state or not secrets.compare_digest(state, request.args.get("state", "")):
++        if not state or not same(state, request.args.get("state", "")):
+@@ -501 +597,9 @@
+-            if field("timezone") in ZONES and field("name", 80):
++            if "old" in request.form:
++                new = request.form.get("password", "")
++                if not check_password_hash(g.user["password"], request.form["old"]):
++                    return fail("The current password is wrong.", url_for("settings"))
++                if len(new) < 8 or new != request.form.get("again"):
++                    return fail("Write the same new password twice, with at least 8 characters.", url_for("settings"))
++                g.db.run("UPDATE users SET password=? WHERE id=?", generate_password_hash(new), g.user["id"])
++                flash("The password was changed.", "ok")
++            elif field("timezone") in ZONES and field("name", 80):
+--- a/core/config.py
++++ b/core/config.py
+@@ -44,0 +45,2 @@
++        self.workers = int(g("WORKERS", 3))                                   # videos that can be published at the same time
++        self.stats_every = float(g("STATS_SECONDS", 900))                     # how often views and likes are read
+--- a/core/db.py
++++ b/core/db.py
+@@ -26 +26 @@
+-  message TEXT NOT NULL DEFAULT '', finished INTEGER, created INTEGER NOT NULL);
++  message TEXT NOT NULL DEFAULT '', finished INTEGER, created INTEGER NOT NULL, views INTEGER, likes INTEGER, comments INTEGER);
+@@ -43,0 +44,3 @@
++        have = {r["name"] for r in self.all("PRAGMA table_info(posts)")}
++        for column in {"views", "likes", "comments"} - have:                  # a database from the first version
++            self.run(f"ALTER TABLE posts ADD COLUMN {column} INTEGER")
+--- a/core/media.py
++++ b/core/media.py
+@@ -58,0 +59,11 @@
++def video_brief(p, angles):
++    """A ready text for an outside AI video tool. The user can copy it together with the images."""
++    who = f"{p['name']} by {p['brand']}" if p["brand"] else p["name"]
++    shots = ", then ".join(a.lower() for a in angles) or "front, then side, then a close detail"
++    return "\n".join(x for x in [
++        f"Make a 20-second product video for {who}. Use only the attached product images and do not change the product.",
++        f"Show these views in order: {shots}. Use slow camera moves and soft daylight on a plain background.",
++        f"Facts to show as short text: {p['details']}" if p["details"] else "",
++        f"End with the product name{' and the price ' + p['price'] if p['price'] else ''}.", "Format: 16:9, 1080p, MP4."] if x)
++
++
+--- a/core/scheduler.py
++++ b/core/scheduler.py
+@@ -154,2 +154,2 @@
+-    def loop(self):
+-        while not self.stop.wait(self.cfg.tick):
++    def loop(self, job, pause):
++        while not self.stop.wait(pause()):
+@@ -157 +157 @@
+-                self.run_due()
++                job()
+@@ -162 +162,4 @@
+-        threading.Thread(target=self.loop, daemon=True, name="scheduler").start()
++        """Several workers, so a long upload does not delay the next video."""
++        jobs = [(self.run_due, lambda: self.cfg.tick)] * self.cfg.workers + [(self.read_numbers, lambda: self.cfg.stats_every)]
++        for job, pause in jobs:
++            threading.Thread(target=self.loop, args=(job, pause), daemon=True, name="scheduler").start()
+@@ -163,0 +167,29 @@
++
++    # --- results from YouTube ---
++    def read_numbers(self, user_id=None):
++        """Reads views, likes and comments of the published videos. Returns the number of videos."""
++        db, n = DB(self.cfg.db), 0
++        try:
++            for ch in db.all("SELECT * FROM channels WHERE ok=1 AND (? IS NULL OR user_id=?)", user_id, user_id):
++                rows = db.all("SELECT id, youtube_id FROM posts WHERE channel_id=? AND status='successful' ORDER BY id DESC LIMIT 200", ch["id"])
++                try:
++                    access = self.access(db, ch) if rows else None
++                    for i in range(0, len(rows), 50):
++                        part = rows[i:i + 50]
++                        found = self.yt.numbers(access, [r["youtube_id"] for r in part])
++                        for r in part:
++                            v = found.get(r["youtube_id"])
++                            if v:
++                                s = v.get("statistics", {})
++                                db.run("UPDATE posts SET views=?, likes=?, comments=?, actual_visibility=? WHERE id=?", *(int(s[k]) if k in s else None for k in ("viewCount", "likeCount", "commentCount")),
++                                       v["status"]["privacyStatus"], r["id"])
++                                n += 1
++                            else:
++                                db.run("UPDATE posts SET message='This video is not on YouTube any more.' WHERE id=?", r["id"])
++                except Reconnect:
++                    db.run("UPDATE channels SET ok=0 WHERE id=?", ch["id"])
++                except (Temporary, Permanent):
++                    continue                                                 # the next round tries again
++        finally:
++            db.close()
++        return n
+--- a/core/youtube.py
++++ b/core/youtube.py
+@@ -120,0 +121,6 @@
++    def numbers(self, access, ids):
++        """Views, likes, comments and visibility for up to 50 videos. One request costs one unit."""
++        r = self._send("GET", self.cfg.api_url + "/videos", access, params={"part": "statistics,status", "id": ",".join(ids)})
++        self._check(r)
++        return {v["id"]: v for v in r.json().get("items", [])}
++
+--- a/practice.py
++++ b/practice.py
+@@ -16,0 +17 @@
++from core.db import DB  # noqa: F401  (used by report/shoot.py)
+@@ -145,0 +147,6 @@
++        if path == "/youtube/v3/videos":
++            found = [self.videos[i] for i in q["id"].split(",") if i in self.videos]
++            for v in found:                                                   # invented numbers, different for every video
++                v.setdefault("views", 40 + sum(map(ord, v["id"])) % 900)
++            return h.answer(200, {"items": [{"id": v["id"], "status": {"privacyStatus": v["status"]["privacyStatus"]}, "statistics": {
++                "viewCount": str(v["views"]), "likeCount": str(v["views"] // 11), "commentCount": str(v["views"] // 47)}} for v in found]})
+@@ -221 +228 @@
+-    serve(start(folder, "http://localhost:5000", TICK_SECONDS="2", RETRY_SECONDS="5,10,20", CHUNK_KB="256")[0])
++    serve(start(folder, "http://localhost:5000", TICK_SECONDS="2", RETRY_SECONDS="5,10,20", CHUNK_KB="256", STATS_SECONDS="20")[0])
+--- a/static/app.js
++++ b/static/app.js
+@@ -34 +34,45 @@
+-// Dashboard and status page: look for changes and replace only that part of the page.
++// Copy the text for the video tool.
++document.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
++  await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
++  b.textContent = "Copied";
++});
++
++// Title and description: count the characters and show them in the YouTube preview.
++document.querySelectorAll("[data-count]").forEach(out => {
++  const box = out.closest("form").querySelector(`[name=${out.dataset.count}]`), shown = document.querySelector(`[data-show=${out.dataset.count}]`);
++  const show = () => {
++    const n = out.dataset.count === "title" ? box.value.length : new TextEncoder().encode(box.value).length;
++    out.textContent = `${n} of ${out.dataset.max}`;
++    if (shown) shown.textContent = box.value;
++  };
++  box.addEventListener("input", show);
++  show();
++});
++
++// Time left until the next video.
++setInterval(() => document.querySelectorAll("[data-at]").forEach(c => {
++  const s = Math.max(0, c.dataset.at - Date.now() / 1000), d = Math.floor(s / 86400), two = x => String(Math.floor(x)).padStart(2, "0");
++  c.textContent = s < 1 ? "Starting" : (d ? d + (d > 1 ? " days " : " day ") : "") + two(s % 86400 / 3600) + ":" + two(s % 3600 / 60) + ":" + two(s % 60);
++}), 1000);
++
++// Calendar: drag a scheduled video to another day.
++let moving = null;
++document.addEventListener("dragstart", e => { const s = e.target.closest("[data-id]"); if (s) { moving = s; s.classList.add("moving"); e.dataTransfer.setData("text/plain", s.dataset.id); } });
++document.addEventListener("dragend", () => { if (moving) moving.classList.remove("moving"); moving = null; document.querySelectorAll(".over").forEach(d => d.classList.remove("over")); });
++document.addEventListener("dragover", e => {
++  const day = moving && e.target.closest("[data-day]");
++  document.querySelectorAll(".over").forEach(d => d !== day && d.classList.remove("over"));
++  if (day) { e.preventDefault(); day.classList.add("over"); }
++});
++document.addEventListener("drop", async e => {
++  const day = moving && e.target.closest("[data-day]");
++  if (!day) return;
++  e.preventDefault();
++  const note = document.getElementById("moved"), body = new FormData();
++  body.append("day", day.dataset.day);
++  const r = await fetch(`/posts/${moving.dataset.id}/move`, { method: "POST", headers: { "X-CSRF": csrf }, body });
++  if (r.ok) return location.reload();
++  note.textContent = (await r.json()).error; note.hidden = false;
++});
++
++// Dashboard, calendar and status page: look for changes and replace only that part of the page.
+@@ -37 +81 @@
+-  if (document.hidden) return;
++  if (document.hidden || moving) return;
+@@ -41 +85 @@
+-    const now = one ? (p ? p.id + p.status + p.progress : "") : d.stamp;
++    const now = one ? (p ? p.id + p.status + p.progress + (p.views || "") : "") : d.stamp;
+--- a/templates/_parts.html
++++ b/templates/_parts.html
+@@ -4,2 +4,2 @@
+-<label>Title<input name="title" value="{{ v.title }}" maxlength="100" required></label>
+-<label>Description<textarea name="description" rows="6">{{ v.description }}</textarea></label>
++<label>Title <small data-count="title" data-max="100"></small><input name="title" value="{{ v.title }}" maxlength="100" required></label>
++<label>Description <small data-count="description" data-max="5000"></small><textarea name="description" rows="6">{{ v.description }}</textarea></label>
+@@ -14,0 +15,5 @@
++{% macro icon(n) %}<svg viewBox="0 0 24 24" aria-hidden="true">{{ {
++'play': '<rect x="2" y="5" width="20" height="14" rx="4" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3z" fill="var(--side)" stroke="none"/>',
++'home': '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', 'cal': '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>', 'box': '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
++'film': '<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 12h16"/>', 'link': '<path d="M9 15l6-6M10 7l2-2a4 4 0 016 6l-2 2M14 17l-2 2a4 4 0 01-6-6l2-2"/>', 'gear': '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
++}[n]|safe }}</svg>{% endmacro %}
+--- a/templates/post.html
++++ b/templates/post.html
+@@ -4,0 +5 @@
++{% if p.views is not none %}<dt>Results</dt><dd>{{ '{:,}'.format(p.views) }} views, {{ '{:,}'.format(p.likes or 0) }} likes, {{ '{:,}'.format(p.comments or 0) }} comments</dd>{% endif %}
+--- a/templates/project.html
++++ b/templates/project.html
+@@ -9,0 +10 @@
++<details><summary>Ready text for an AI video tool</summary><pre id="script">{{ script }}</pre><button class="btn second" data-copy="script" type="button">Copy text</button></details>
+--- a/templates/settings.html
++++ b/templates/settings.html
+@@ -3 +3,3 @@
+-<label>Time zone<select name="timezone">{% for z in zones %}<option{{ ' selected' if z == user.timezone }}>{{ z }}</option>{% endfor %}</select></label><button class="btn">Save</button></form>{% endblock %}
++<label>Time zone<select name="timezone">{% for z in zones %}<option{{ ' selected' if z == user.timezone }}>{{ z }}</option>{% endfor %}</select></label><button class="btn">Save</button></form>
++<form method="post" class="box small">{{ hidden() }}<h2>Change password</h2><label>Current password<input name="old" type="password" autocomplete="current-password" required></label><label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
++<label>New password again<input name="again" type="password" autocomplete="new-password" required></label><button class="btn">Change password</button></form>{% endblock %}
+--- a/templates/video.html
++++ b/templates/video.html
+@@ -10 +10,2 @@
+-<div><form method="post" class="box">{{ hidden() }}<h2>YouTube details</h2>{{ texts(v) }}
++<div><section class="box"><h2>How it looks on YouTube</h2><div class="yt">{% if v.thumb %}<img src="{{ url_for('file', kind='thumb', i=v.id) }}?p{{ v.thumb[-10:] }}" alt="">{% else %}<span class="blank">YouTube chooses a picture</span>{% endif %}<div><b data-show="title">{{ v.title }}</b><small>{{ channels[0].title if channels else 'Your channel' }}</small><p data-show="description">{{ v.description }}</p></div></div></section>
++<form method="post" class="box">{{ hidden() }}<h2>YouTube details</h2>{{ texts(v) }}
