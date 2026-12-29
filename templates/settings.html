@@ -1,3 +1,5 @@
 {% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}Settings{% endblock %}{% block body %}
 <form method="post" class="box small">{{ hidden() }}<h1>Settings</h1><label>Name<input name="name" value="{{ user.name }}" required></label><p class="sub">{{ user.email }}</p>
-<label>Time zone<select name="timezone">{% for z in zones %}<option{{ ' selected' if z == user.timezone }}>{{ z }}</option>{% endfor %}</select></label><button class="btn">Save</button></form>{% endblock %}
+<label>Time zone<select name="timezone">{% for z in zones %}<option{{ ' selected' if z == user.timezone }}>{{ z }}</option>{% endfor %}</select></label><button class="btn">Save</button></form>
+<form method="post" class="box small">{{ hidden() }}<h2>Change password</h2><label>Current password<input name="old" type="password" autocomplete="current-password" required></label><label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+<label>New password again<input name="again" type="password" autocomplete="new-password" required></label><button class="btn">Change password</button></form>{% endblock %}

@@ -56,6 +56,17 @@ def suggest(p):
     return dict(title=re.sub("[<>]", "", title), description=re.sub("[<>]", "", "\n\n".join(x for x in lines if x)), tags=", ".join(tags))
 
 
+def video_brief(p, angles):
+    """A ready text for an outside AI video tool. The user can copy it together with the images."""
+    who = f"{p['name']} by {p['brand']}" if p["brand"] else p["name"]
+    shots = ", then ".join(a.lower() for a in angles) or "front, then side, then a close detail"
+    return "\n".join(x for x in [
+        f"Make a 20-second product video for {who}. Use only the attached product images and do not change the product.",
+        f"Show these views in order: {shots}. Use slow camera moves and soft daylight on a plain background.",
+        f"Facts to show as short text: {p['details']}" if p["details"] else "",
+        f"End with the product name{' and the price ' + p['price'] if p['price'] else ''}.", "Format: 16:9, 1080p, MP4."] if x)
+
+
 def check_text(title, description, tags):
     """YouTube's own limits. Finding a mistake now is better than a failed upload later."""
     if not title.strip():

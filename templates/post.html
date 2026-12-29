@@ -2,6 +2,7 @@
 <p class="sub"><a href="{{ url_for('dashboard') }}">Dashboard</a></p><h1>{{ p.title }}</h1>
 <div class="split"><div id="live" data-stamp="{{ stamp }}" data-one="{{ p.id }}"><section class="box"><h2>Publishing status</h2><p>{{ status(p) }}</p>
 <dl><dt>Channel</dt><dd>{{ p.channel_title }}</dd><dt>Time</dt><dd>{{ p.publish_at|when }}</dd>{% if p.finished %}<dt>Finished</dt><dd>{{ p.finished|when }}</dd>{% endif %}<dt>Visibility</dt><dd>{{ p.actual_visibility or p.visibility }}</dd>
+{% if p.views is not none %}<dt>Results</dt><dd>{{ '{:,}'.format(p.views) }} views, {{ '{:,}'.format(p.likes or 0) }} likes, {{ '{:,}'.format(p.comments or 0) }} comments</dd>{% endif %}
 {% if p.youtube_id %}<dt>Link</dt><dd><a href="{{ youtube_site }}{{ p.youtube_id }}" target="_blank" rel="noopener">{{ youtube_site }}{{ p.youtube_id }}</a></dd>{% endif %}</dl>{% if p.message %}<p class="msg {{ 'bad' if p.status == 'failed' else 'note' }}">{{ p.message }}</p>{% endif %}
 {% if p.status != 'pending' %}<div class="line">{% if p.status != 'successful' %}<form method="post" action="{{ url_for('post_now', i=p.id) }}">{{ hidden() }}<button class="btn"{% if p.status == 'scheduled' %} data-ask="Publish this video to YouTube now?"{% endif %}>{{ 'Try again now' if p.status == 'failed' else 'Publish now' }}</button></form>{% endif %}
 <form method="post" action="{{ url_for('post_delete', i=p.id) }}">{{ hidden() }}<button class="btn second" data-ask="Delete this entry?">Delete</button></form></div>{% endif %}</section>

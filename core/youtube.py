@@ -118,6 +118,12 @@ class YouTube:
         self._check(self._send("POST", self.cfg.upload_url + "/thumbnails/set", access, params={"videoId": video_id},
                                data=jpeg, headers={"Content-Type": "image/jpeg"}))
 
+    def numbers(self, access, ids):
+        """Views, likes, comments and visibility for up to 50 videos. One request costs one unit."""
+        r = self._send("GET", self.cfg.api_url + "/videos", access, params={"part": "statistics,status", "id": ",".join(ids)})
+        self._check(r)
+        return {v["id"]: v for v in r.json().get("items", [])}
+
     # --- helpers ---
     def _send(self, method, url, access=None, headers=None, **kw):
         headers = dict(headers or {})

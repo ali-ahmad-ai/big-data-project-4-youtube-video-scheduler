@@ -1,14 +1,13 @@
-{% from "_parts.html" import hidden, status, texts, product with context %}
+{% from "_parts.html" import hidden, status, texts, product, icon with context %}
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{% endblock %} · Product Video Scheduler</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><script src="{{ url_for('static', filename='app.js') }}" defer></script></head>
-<body data-csrf="{{ csrf }}">
-{% if practice %}<p class="practice">Practice mode. YouTube and Cloudflare R2 are imitated on this computer. Nothing is sent to the internet.</p>{% endif %}
-<header><div class="in"><a class="logo" href="{{ url_for('home') }}">Product Video Scheduler</a>
-{% if user %}<nav>{% for n, e in [('Dashboard', 'dashboard'), ('Projects', 'projects'), ('Videos', 'videos'), ('YouTube', 'accounts'), ('Settings', 'settings')] %}<a href="{{ url_for(e) }}"{% if request.endpoint == e %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>
-<form method="post" action="{{ url_for('logout') }}">{{ hidden() }}<button class="plain">Log out</button></form>{% endif %}</div></header>
-<main class="in">
+<body data-csrf="{{ csrf }}" class="{{ 'inside' if user else 'outside' }}">
+<header><a class="logo" href="{{ url_for('home') }}">{{ icon('play') }}<span>Product Video<br>Scheduler</span></a>
+{% if user %}<nav aria-label="Main">{% for n, e, i in [('Dashboard', 'dashboard', 'home'), ('Calendar', 'calendar', 'cal'), ('Projects', 'projects', 'box'), ('Videos', 'videos', 'film'), ('YouTube', 'accounts', 'link'), ('Settings', 'settings', 'gear')] %}<a href="{{ url_for(e) }}"{% if request.endpoint in {'dashboard': ['dashboard', 'post'], 'projects': ['projects', 'project'], 'videos': ['videos', 'video']}.get(e, [e]) %} aria-current="page"{% endif %}>{{ icon(i) }}{{ n }}</a>{% endfor %}</nav>
+<form method="post" action="{{ url_for('logout') }}" class="me">{{ hidden() }}<span>{{ user.name }}</span><button class="plain">Log out</button></form>{% endif %}</header>
+<main>{% if practice %}<p class="practice">Practice mode: YouTube and Cloudflare R2 are imitated on this computer. Nothing is really published.</p>{% endif %}
 {% if user and missing %}<p class="msg bad">Not set up yet: {{ missing|join(', ') }}. Follow SETUP.md, then start the program again.</p>{% endif %}
 {% for c, m in get_flashed_messages(with_categories=true) %}<p class="msg {{ c }}" role="status">{{ m }}</p>{% endfor %}
 {% block body %}{% endblock %}</main></body></html>

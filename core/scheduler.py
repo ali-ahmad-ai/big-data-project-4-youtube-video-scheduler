@@ -151,13 +151,45 @@ class Scheduler:
             db.close()
         return n
 
-    def loop(self):
-        while not self.stop.wait(self.cfg.tick):
+    def loop(self, job, pause):
+        while not self.stop.wait(pause()):
             try:
-                self.run_due()
+                job()
             except Exception:
                 traceback.print_exc()
 
     def start(self):
-        threading.Thread(target=self.loop, daemon=True, name="scheduler").start()
+        """Several workers, so a long upload does not delay the next video."""
+        jobs = [(self.run_due, lambda: self.cfg.tick)] * self.cfg.workers + [(self.read_numbers, lambda: self.cfg.stats_every)]
+        for job, pause in jobs:
+            threading.Thread(target=self.loop, args=(job, pause), daemon=True, name="scheduler").start()
         return self
+
+    # --- results from YouTube ---
+    def read_numbers(self, user_id=None):
+        """Reads views, likes and comments of the published videos. Returns the number of videos."""
+        db, n = DB(self.cfg.db), 0
+        try:
+            for ch in db.all("SELECT * FROM channels WHERE ok=1 AND (? IS NULL OR user_id=?)", user_id, user_id):
+                rows = db.all("SELECT id, youtube_id FROM posts WHERE channel_id=? AND status='successful' ORDER BY id DESC LIMIT 200", ch["id"])
+                try:
+                    access = self.access(db, ch) if rows else None
+                    for i in range(0, len(rows), 50):
+                        part = rows[i:i + 50]
+                        found = self.yt.numbers(access, [r["youtube_id"] for r in part])
+                        for r in part:
+                            v = found.get(r["youtube_id"])
+                            if v:
+                                s = v.get("statistics", {})
+                                db.run("UPDATE posts SET views=?, likes=?, comments=?, actual_visibility=? WHERE id=?", *(int(s[k]) if k in s else None for k in ("viewCount", "likeCount", "commentCount")),
+                                       v["status"]["privacyStatus"], r["id"])
+                                n += 1
+                            else:
+                                db.run("UPDATE posts SET message='This video is not on YouTube any more.' WHERE id=?", r["id"])
+                except Reconnect:
+                    db.run("UPDATE channels SET ok=0 WHERE id=?", ch["id"])
+                except (Temporary, Permanent):
+                    continue                                                 # the next round tries again
+        finally:
+            db.close()
+        return n

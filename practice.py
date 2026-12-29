@@ -14,6 +14,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
+from core.db import DB  # noqa: F401  (used by report/shoot.py)
 from core.storage import presign
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -143,6 +144,12 @@ class FakeGoogle(Server):
             return self.error(h, 401, "authError")
         if path == "/youtube/v3/channels":
             return h.answer(200, {"items": [{"id": "UCpractice000000000000001", "snippet": {"title": "Practice Channel"}}]})
+        if path == "/youtube/v3/videos":
+            found = [self.videos[i] for i in q["id"].split(",") if i in self.videos]
+            for v in found:                                                   # invented numbers, different for every video
+                v.setdefault("views", 40 + sum(map(ord, v["id"])) % 900)
+            return h.answer(200, {"items": [{"id": v["id"], "status": {"privacyStatus": v["status"]["privacyStatus"]}, "statistics": {
+                "viewCount": str(v["views"]), "likeCount": str(v["views"] // 11), "commentCount": str(v["views"] // 47)}} for v in found]})
         if path == "/upload/youtube/v3/videos" and h.command == "POST":
             self.starts += 1
             i = secrets.token_hex(8)
@@ -218,4 +225,4 @@ if __name__ == "__main__":
     folder = os.path.join(HERE, "practice_data")
     shutil.rmtree(folder, ignore_errors=True)                                 # practice always starts empty
     print("Practice mode: YouTube and Cloudflare R2 are imitated. No real video is published.")
-    serve(start(folder, "http://localhost:5000", TICK_SECONDS="2", RETRY_SECONDS="5,10,20", CHUNK_KB="256")[0])
+    serve(start(folder, "http://localhost:5000", TICK_SECONDS="2", RETRY_SECONDS="5,10,20", CHUNK_KB="256", STATS_SECONDS="20")[0])

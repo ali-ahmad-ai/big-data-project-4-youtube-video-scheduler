@@ -42,6 +42,8 @@ class Config:
         self.tick = float(g("TICK_SECONDS", 10))                              # how often the scheduler looks
         self.chunk = int(g("CHUNK_KB", 8192)) * 1024                          # must be a multiple of 256 KB
         self.waits = [float(x) for x in str(g("RETRY_SECONDS", "60,300,900,3600")).split(",")]
+        self.workers = int(g("WORKERS", 3))                                   # videos that can be published at the same time
+        self.stats_every = float(g("STATS_SECONDS", 900))                     # how often views and likes are read
         keys = self._keys()
         self.app_secret, self.token_key = g("APP_SECRET", keys["app"]), g("TOKEN_KEY", keys["token"])
 

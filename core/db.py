@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, video_id INTEGER NOT NU
   publish_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','pending','successful','failed')),
   attempts INTEGER NOT NULL DEFAULT 0, next_try REAL NOT NULL DEFAULT 0, progress INTEGER NOT NULL DEFAULT 0,
   session TEXT NOT NULL DEFAULT '', youtube_id TEXT NOT NULL DEFAULT '', actual_visibility TEXT NOT NULL DEFAULT '',
-  message TEXT NOT NULL DEFAULT '', finished INTEGER, created INTEGER NOT NULL);
+  message TEXT NOT NULL DEFAULT '', finished INTEGER, created INTEGER NOT NULL, views INTEGER, likes INTEGER, comments INTEGER);
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES posts ON DELETE CASCADE,
   at INTEGER NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS due ON posts(status, publish_at);
@@ -41,6 +41,9 @@ class DB:
 
     def create(self):
         self.con.executescript(SCHEMA)
+        have = {r["name"] for r in self.all("PRAGMA table_info(posts)")}
+        for column in {"views", "likes", "comments"} - have:                  # a database from the first version
+            self.run(f"ALTER TABLE posts ADD COLUMN {column} INTEGER")
         return self
 
     def all(self, sql, *a):

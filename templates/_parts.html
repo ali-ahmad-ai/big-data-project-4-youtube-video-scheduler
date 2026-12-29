@@ -1,8 +1,8 @@
 {% macro hidden() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% macro status(p) %}<span class="st {{ p.status }}">{{ p.status }}</span>{% if p.status == 'pending' and p.progress %} <progress max="100" value="{{ p.progress }}"></progress>{% endif %}{% endmacro %}
 {% macro texts(v) %}
-<label>Title<input name="title" value="{{ v.title }}" maxlength="100" required></label>
-<label>Description<textarea name="description" rows="6">{{ v.description }}</textarea></label>
+<label>Title <small data-count="title" data-max="100"></small><input name="title" value="{{ v.title }}" maxlength="100" required></label>
+<label>Description <small data-count="description" data-max="5000"></small><textarea name="description" rows="6">{{ v.description }}</textarea></label>
 <label>Tags <small>separated by commas</small><input name="tags" value="{{ v.tags }}" maxlength="700"></label>
 <label>Visibility<select name="visibility">{% for x in visibility %}<option value="{{ x }}"{{ ' selected' if v.visibility == x }}>{{ x|capitalize }}</option>{% endfor %}</select></label>
 {% endmacro %}
@@ -12,3 +12,8 @@
 <label>Price<input name="price" value="{{ p.price if p }}" maxlength="40" placeholder="Rs. 1,200"></label><label>Order link<input name="link" type="url" value="{{ p.link if p }}" maxlength="300" placeholder="https://"></label></div>
 <label>Product details<textarea name="details" rows="4" maxlength="3000">{{ p.details if p }}</textarea></label>
 {% endmacro %}
+{% macro icon(n) %}<svg viewBox="0 0 24 24" aria-hidden="true">{{ {
+'play': '<rect x="2" y="5" width="20" height="14" rx="4" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3z" fill="var(--side)" stroke="none"/>',
+'home': '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', 'cal': '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>', 'box': '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+'film': '<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 12h16"/>', 'link': '<path d="M9 15l6-6M10 7l2-2a4 4 0 016 6l-2 2M14 17l-2 2a4 4 0 01-6-6l2-2"/>', 'gear': '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
+}[n]|safe }}</svg>{% endmacro %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}Welcome{% endblock %}{% block body %}
-<section class="hero"><h1>Upload the product video once.<br>It goes to YouTube on time.</h1>
-<p>Keep product pictures and videos in one place, choose a date and time, and the website publishes each video to your YouTube channel.</p>
-<p><a class="btn" href="{{ url_for('register') }}">Create an account</a> <a class="btn second" href="{{ url_for('login') }}">Log in</a></p></section>
-<ol class="flow"><li><b>Pictures</b>Add product images from every angle.</li><li><b>Video</b>Make the video in any tool and upload it.</li><li><b>Time</b>Choose the channel, date and time.</li><li><b>YouTube</b>The video is published without you.</li></ol>
+<section class="hero"><div><h1>Plan the video today. YouTube gets it on time.</h1>
+<p>Keep product pictures and videos in one place, choose a date and time, and each video is published to your YouTube channel without you.</p>
+<p><a class="btn" href="{{ url_for('register') }}">Create an account</a> <a class="btn second" href="{{ url_for('login') }}">Log in</a></p></div>
+<div class="board" aria-hidden="true">{% for d, t, c in [('Mon', '6:00 PM', 'successful'), ('Tue', '', ''), ('Wed', '6:00 PM', 'successful'), ('Thu', '', ''), ('Fri', '6:00 PM', 'pending'), ('Sat', '', ''), ('Sun', '6:00 PM', 'scheduled')] %}<div><b>{{ d }}</b>{% if t %}<span class="slot {{ c }}">{{ t }}<br>{{ c }}</span>{% endif %}</div>{% endfor %}</div></section>
+<ol class="flow"><li><b>Pictures</b>Add product images from every angle.</li><li><b>Video</b>Make the video in any tool and upload it.</li><li><b>Time</b>Choose the channel, date and time.</li><li><b>YouTube</b>The video is published, and its views come back here.</li></ol>
 {% endblock %}

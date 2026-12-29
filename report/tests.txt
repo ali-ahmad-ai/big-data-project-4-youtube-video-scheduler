@@ -1,5 +1,5 @@
 ============================= test session starts ==============================
-collecting ... collected 43 items
+collecting ... collected 53 items
 
 tests/test_platform.py::test_register_login_logout PASSED
 tests/test_platform.py::test_password_is_not_stored_as_text PASSED
@@ -37,6 +37,16 @@ tests/test_platform.py::test_busy_thumbnail_is_tried_again_without_a_second_vide
 tests/test_platform.py::test_edit_and_delete_a_scheduled_video PASSED
 tests/test_platform.py::test_running_upload_cannot_be_changed_or_deleted PASSED
 tests/test_platform.py::test_dashboard_counts_every_status PASSED
+tests/test_platform.py::test_lost_permission_is_shown_before_a_video_fails PASSED
+tests/test_platform.py::test_calendar_shows_the_month_and_moves_a_video PASSED
+tests/test_platform.py::test_series_plans_one_video_every_day_at_the_same_local_time PASSED
+tests/test_platform.py::test_series_refuses_videos_of_other_users PASSED
+tests/test_platform.py::test_views_and_likes_come_back_from_youtube PASSED
+tests/test_platform.py::test_a_slow_upload_does_not_delay_the_others PASSED
+tests/test_platform.py::test_a_video_on_youtube_cannot_be_scheduled_a_second_time PASSED
+tests/test_platform.py::test_strange_input_never_breaks_a_page PASSED
+tests/test_platform.py::test_change_password PASSED
+tests/test_platform.py::test_old_database_is_upgraded PASSED
 tests/test_platform.py::test_youtube_text_limits[good] PASSED
 tests/test_platform.py::test_youtube_text_limits[no title] PASSED
 tests/test_platform.py::test_youtube_text_limits[long title] PASSED
@@ -45,4 +55,4 @@ tests/test_platform.py::test_youtube_text_limits[long description] PASSED
 tests/test_platform.py::test_youtube_text_limits[long tags] PASSED
 tests/test_platform.py::test_missing_keys_are_named PASSED
 
-============================= 43 passed in 12.15s ==============================
+============================= 53 passed in 20.68s ==============================

@@ -4,6 +4,8 @@ A website that stores product images and videos and publishes the videos to YouT
 
 ![Dashboard](screenshots/10_dashboard.png)
 
+**[Watch the demo video](https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/)**
+
 ## Try it now, without any keys
 
     pip install -r requirements.txt
@@ -26,6 +28,9 @@ Follow [SETUP.md](SETUP.md) once to get your own keys. Then run `python run.py`.
 | 4. Background scheduler | `core/scheduler.py` |
 | 5. Automatic publishing with title, tags, thumbnail and visibility | `core/youtube.py`, `core/scheduler.py` |
 | 6. Dashboard: scheduled, pending, successful, failed | `templates/dashboard.html` |
+
+More than the brief asks for: a calendar with drag and drop, several videos planned in one step, views and likes read from YouTube,
+a preview of the YouTube entry, a ready text for outside video tools, and three uploads at the same time.
 
 The program must be running at the chosen time. If it was off, it publishes the video when it starts again.
 

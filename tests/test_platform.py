@@ -37,7 +37,7 @@ class Site:
     """The website with one user, like a person with a browser."""
 
     def __init__(self, folder):
-        self.app, self.google, self.r2 = practice.start(str(folder), "http://localhost:5000", CHUNK_KB="256", RETRY_SECONDS="0,0,0")
+        self.app, self.google, self.r2 = practice.start(str(folder), "http://localhost:5000", CHUNK_KB="256", RETRY_SECONDS="0,0,0", STATS_SECONDS="0.3")
         self.db, self.c = DB(self.app.cfg.db), self.app.test_client()
 
     def post(self, url, client=None, **data):
@@ -210,7 +210,7 @@ def test_wrong_r2_key_gives_a_clear_error(site):
 def test_local_time_is_stored_as_utc(ready):
     ready.post("/videos/1/schedule", channel=1, at="2030-01-15T18:30")
     assert ready.one()["publish_at"] == datetime(2030, 1, 15, 13, 30, tzinfo=timezone.utc).timestamp()     # Pakistan is UTC+5
-    assert b"Tue 15 Jan 2030, 06:30 PM" in ready.c.get("/posts/1").data
+    assert b"Tue 15 Jan 2030, 6:30 PM" in ready.c.get("/posts/1").data
 
 
 def test_past_time_is_refused(ready):
@@ -377,7 +377,114 @@ def test_dashboard_counts_every_status(ready):
     assert ready.c.get("/dashboard?status=failed").get_data(as_text=True).count('class="st failed"') == 1
 
 
+def test_lost_permission_is_shown_before_a_video_fails(ready):
+    ready.schedule()
+    ready.db.run("UPDATE channels SET ok=0")
+    page = ready.c.get("/dashboard").data
+    assert b"lost its YouTube permission" in page and b"1 scheduled video cannot" in page
+
+
+# 7. Calendar, series and results
+def test_calendar_shows_the_month_and_moves_a_video(ready):
+    ready.post("/videos/1/schedule", channel=1, at="2031-03-10T18:30")
+    assert b"March 2031" in ready.c.get("/calendar?month=2031-03").data and b'data-id="1"' in ready.c.get("/calendar?month=2031-03").data
+    assert ready.c.post("/posts/1/move", data={"day": "2031-03-20"}, headers={"X-CSRF": ready.csrf()}).status_code == 200
+    assert ready.one()["publish_at"] == datetime(2031, 3, 20, 13, 30, tzinfo=timezone.utc).timestamp()
+    assert ready.c.post("/posts/1/move", data={"day": "2020-01-01"}, headers={"X-CSRF": ready.csrf()}).status_code == 400
+    ready.db.run("UPDATE posts SET status='successful'")
+    assert ready.c.post("/posts/1/move", data={"day": "2031-03-25"}, headers={"X-CSRF": ready.csrf()}).status_code == 400
+    for month in ("", "abc", "0001-01", "9999-12"):
+        assert ready.c.get("/calendar?month=" + month).status_code == 200
+
+
+def test_series_plans_one_video_every_day_at_the_same_local_time(site):
+    site.join(zone="Europe/Berlin")                                           # clocks change on 30 March 2031
+    site.connect()
+    site.video()
+    for _ in range(2):
+        site.post("/projects/1/videos", video=(io.BytesIO(VIDEO), "more.mp4"))
+    site.post("/videos/series", video=["3", "1", "2", "1"], channel=1, at="2031-03-29T18:00", step="1")
+    rows = site.db.all("SELECT * FROM posts ORDER BY publish_at")
+    assert len(rows) == 3 and [datetime.fromtimestamp(r["publish_at"], ZoneInfo("Europe/Berlin")).strftime("%d %H:%M") for r in rows] == ["29 18:00", "30 18:00", "31 18:00"]
+
+
+def test_series_refuses_videos_of_other_users(ready):
+    other = ready.app.test_client()
+    ready.join("eve@example.com", other)
+    assert ready.post("/videos/series", other, video="1", channel=1, at="2031-03-29T18:00", step="1").status_code == 404 and not ready.one()
+
+
+def test_views_and_likes_come_back_from_youtube(ready):
+    ready.schedule()
+    ready.due()
+    assert b"Views and likes of 1 videos" in ready.post("/results").data
+    p = ready.one()
+    assert p["views"] == ready.google.videos[p["youtube_id"]]["views"] and p["likes"] is not None
+    ready.google.videos.clear()                                               # deleted on YouTube
+    ready.app.scheduler.read_numbers()
+    assert "not on YouTube any more" in ready.one()["message"]
+
+
+def test_a_slow_upload_does_not_delay_the_others(ready, monkeypatch):
+    for _ in range(3):
+        ready.schedule()
+    part, busy, most = practice.FakeGoogle.part, [], []
+
+    def slow(self, h, i, data):
+        busy.append(i)
+        most.append(len(set(busy)))
+        time.sleep(0.3)
+        try:
+            return part(self, h, i, data)
+        finally:
+            busy.remove(i)
+    monkeypatch.setattr(practice.FakeGoogle, "part", slow)
+    ready.app.cfg.tick = 0.1
+    ready.db.run("UPDATE posts SET publish_at=?", int(time.time()) - 1)
+    ready.app.scheduler.start()
+    end = time.time() + 20
+    while ready.db.one("SELECT count(*) FROM posts WHERE status='successful'")[0] < 3 and time.time() < end:
+        time.sleep(0.1)
+    ready.app.scheduler.stop.set()
+    assert len(ready.google.videos) == 3 and max(most) == 3
+
+
+def test_a_video_on_youtube_cannot_be_scheduled_a_second_time(ready):
+    ready.schedule()
+    ready.db.run("UPDATE posts SET status='failed', youtube_id='abc'")        # uploaded, then the permission ended
+    page = ready.post("/posts/1", channel=1, at="2031-01-01T10:00", title="New", visibility="public").data
+    assert b"already on YouTube" in page and ready.one()["status"] == "failed"
+
+
 # Text rules and settings
+def test_strange_input_never_breaks_a_page(ready):
+    bad = "9" * 30
+    assert ready.c.post("/projects", data={"csrf": "ڈ", "name": "x"}).status_code == 400
+    ready.c.post("/accounts/connect", data={"csrf": ready.csrf()})
+    assert ready.c.get("/oauth/callback?state=ڈ&code=x").status_code == 302
+    assert ready.post("/videos/1/thumbnail", image="abc").status_code == 404
+    for url in ("/videos/", "/posts/", "/projects/", "/file/video/"):
+        assert ready.c.get(url + bad).status_code == 404
+    for at in ("", "x", "0001-01-01T00:00", "2031-02-30T10:00"):
+        assert ready.post("/videos/1/schedule", channel=bad, at=at).status_code == 200 and not ready.one()
+
+
+def test_change_password(ready):
+    assert b"current password is wrong" in ready.post("/settings", old="no", password="new password", again="new password").data
+    ready.post("/settings", old="correct horse", password="new password", again="new password")
+    ready.post("/logout")
+    assert b"Dashboard" in ready.post("/login", email="ali@example.com", password="new password").data
+
+
+def test_old_database_is_upgraded(tmp_path):
+    import sqlite3
+    from core.db import SCHEMA
+    path = str(tmp_path / "old.db")
+    sqlite3.connect(path).executescript(SCHEMA.replace(", views INTEGER, likes INTEGER, comments INTEGER", ""))
+    db = DB(path).create()
+    assert {"views", "likes", "comments"} <= {r["name"] for r in db.all("PRAGMA table_info(posts)")}
+
+
 @pytest.mark.parametrize("title,description,tags,good", [("Mug", "", "", True), ("", "", "", False), ("x" * 101, "", "", False), ("a < b", "", "", False),
                                                          ("Mug", "ڈ" * 2501, "", False), ("Mug", "", "ab, " * 200, False)],
                          ids=["good", "no title", "long title", "sign <", "long description", "long tags"])

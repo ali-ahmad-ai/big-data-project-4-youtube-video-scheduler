@@ -25,6 +25,20 @@ JOINED = """SELECT p.*, v.filename, v.project_id, v.thumb, pr.name AS project, p
             JOIN videos v ON v.id=p.video_id JOIN projects pr ON pr.id=v.project_id WHERE pr.user_id=?"""
 
 
+FREE_STORAGE, DAY_LIMIT = 10 * 10 ** 9, 100                                  # Cloudflare R2 and YouTube Data API
+STEPS = {"0": "at the same time", "1": "every day", "2": "every 2 days", "3": "every 3 days", "7": "every week"}
+
+
+def same(a, b):
+    """Compares secrets in constant time. Encoding first, because Urdu letters would stop the comparison."""
+    return secrets.compare_digest(a.encode(), b.encode())
+
+
+def number(text):
+    """A row number from a form. Everything else becomes 0, which never exists."""
+    return int(text) if re.fullmatch(r"[0-9]{1,15}", text or "") else 0
+
+
 def make_app(cfg=None):
     cfg = cfg or Config()
     app = Flask(__name__)
@@ -45,7 +59,7 @@ def make_app(cfg=None):
         session.setdefault("csrf", secrets.token_hex(16))
         if request.method == "POST":
             sent = request.headers.get("X-CSRF") or request.form.get("csrf", "")
-            if not secrets.compare_digest(sent, session["csrf"]):
+            if not same(sent, session["csrf"]):
                 abort(400, "This page is too old. Go back, reload it and try again.")
 
     @app.teardown_request
@@ -67,11 +81,11 @@ def make_app(cfg=None):
 
     @app.template_filter("when")
     def when(ts, form="%a %d %b %Y, %I:%M %p"):
-        return datetime.fromtimestamp(ts, ZoneInfo(g.user["timezone"])).strftime(form)
+        return datetime.fromtimestamp(ts, ZoneInfo(g.user["timezone"])).strftime(form).replace(" 0", " ").removeprefix("0" if "%p" in form else "")
 
     @app.template_filter("size")
     def size(n):
-        return f"{n / 2 ** 20:.1f} MB" if n >= 2 ** 20 else f"{max(n // 1024, 1)} KB"
+        return f"{n / 2 ** 20:.1f} MB" if n >= 2 ** 20 else f"{-(-n // 1024)} KB"
 
     def member(f):
         @functools.wraps(f)
@@ -81,20 +95,22 @@ def make_app(cfg=None):
 
     def mine(sql, *a):
         """Returns the row only if it belongs to this user. Otherwise the page does not exist."""
+        a = [x if x < 2 ** 62 else 0 for x in a]
         row = g.db.one(sql, *a, g.user["id"])
         return row or abort(404)
 
     project_of = lambda i: mine("SELECT * FROM projects WHERE id=? AND user_id=?", i)                                      # noqa: E731
     video_of = lambda i: mine("SELECT v.*, p.name AS project FROM videos v JOIN projects p ON p.id=v.project_id WHERE v.id=? AND p.user_id=?", i)  # noqa: E731
     image_of = lambda i: mine("SELECT i.* FROM images i JOIN projects p ON p.id=i.project_id WHERE i.id=? AND p.user_id=?", i)  # noqa: E731
-    post_of = lambda i: g.db.one(JOINED + " AND p.id=?", g.user["id"], i) or abort(404)                                     # noqa: E731
+    post_of = lambda i: g.db.one(JOINED + " AND p.id=?", g.user["id"], min(i, 2 ** 62)) or abort(404)                        # noqa: E731
+    channel_of = lambda: g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", number(request.form.get("channel")), g.user["id"])  # noqa: E731
     field = lambda k, n=200: request.form.get(k, "").strip()[:n]                                                            # noqa: E731
 
     def to_utc(text):
         """The time typed by the user is in the user's own time zone."""
         try:
             return int(datetime.strptime(text, "%Y-%m-%dT%H:%M").replace(tzinfo=ZoneInfo(g.user["timezone"])).timestamp())
-        except ValueError:
+        except (ValueError, OverflowError):
             return None
 
     def fail(text, where):
@@ -169,17 +185,29 @@ def make_app(cfg=None):
                  ("Create a project and add product images", url_for("projects"), done("SELECT count(*) FROM images i JOIN projects p ON p.id=i.project_id WHERE p.user_id=?")),
                  ("Upload a product video", url_for("projects"), done("SELECT count(*) FROM videos v JOIN projects p ON p.id=v.project_id WHERE p.user_id=?")),
                  ("Choose a date and time", url_for("videos"), len(posts))]
-        return render_template("dashboard.html", rows=rows, count=count, chosen=chosen, week=week, steps=steps, stamp=stamp(posts))
+        now = int(time.time())
+        soon = min((p for p in posts if p["status"] == "scheduled"), key=lambda p: p["publish_at"], default=None)
+        done_posts = [p for p in posts if p["status"] == "successful"]
+        total = {k: sum(p[k] or 0 for p in done_posts) for k in ("views", "likes", "comments")}
+        midnight = datetime.now(ZoneInfo("America/Los_Angeles")).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        limits = [("Storage", "GB", done("""SELECT coalesce(sum(size), 0) FROM (SELECT v.size FROM videos v JOIN projects p ON p.id=v.project_id WHERE p.user_id=?1
+                   UNION ALL SELECT i.size FROM images i JOIN projects p ON p.id=i.project_id WHERE p.user_id=?1)"""), FREE_STORAGE),
+                  ("Uploads today", "", g.db.one("SELECT count(*) FROM posts WHERE youtube_id<>'' AND finished>=?", midnight)[0], DAY_LIMIT)]
+        news = g.db.all("""SELECT h.at, h.text, h.post_id, p.title, p.status FROM history h JOIN posts p ON p.id=h.post_id JOIN videos v ON v.id=p.video_id
+                        JOIN projects pr ON pr.id=v.project_id WHERE pr.user_id=? ORDER BY h.id DESC LIMIT 5""", g.user["id"])
+        lost = g.db.all("SELECT c.title, (SELECT count(*) FROM posts WHERE channel_id=c.id AND status='scheduled') AS n FROM channels c WHERE user_id=? AND ok=0", g.user["id"])
+        return render_template("dashboard.html", rows=rows, count=count, chosen=chosen, week=week, steps=steps, stamp=stamp(posts), soon=soon, now=now, total=total, limits=limits, news=news, lost=lost,
+                               best=sorted((p for p in done_posts if p["views"]), key=lambda p: -p["views"])[:5])
 
     def stamp(posts):
-        return "|".join(f"{p['id']}{p['status']}{p['progress']}" for p in posts)
+        return "|".join(f"{p['id']}{p['status']}{p['progress']}{p['views'] or ''}" for p in posts)
 
     @app.route("/api/status")
     @member
     def api_status():
         """The dashboard asks here every few seconds, so it changes without a reload by hand."""
         posts = g.db.all(JOINED + " ORDER BY p.publish_at DESC", g.user["id"])
-        return jsonify(stamp=stamp(posts), posts=[{k: p[k] for k in ("id", "title", "status", "progress", "publish_at", "youtube_id", "message")} for p in posts])
+        return jsonify(stamp=stamp(posts), posts=[{k: p[k] for k in ("id", "title", "status", "progress", "publish_at", "youtube_id", "message", "views")} for p in posts])
 
     # --- projects and product images ---
     @app.route("/projects", methods=["GET", "POST"])
@@ -213,7 +241,7 @@ def make_app(cfg=None):
         images = sorted(g.db.all("SELECT * FROM images WHERE project_id=?", i), key=lambda m: (media.ANGLES.index(m["angle"]), m["id"]))
         videos_ = g.db.all("SELECT v.*, (SELECT count(*) FROM posts WHERE video_id=v.id) AS n FROM videos v WHERE project_id=? ORDER BY id DESC", i)
         return render_template("project.html", p=p, images=images, videos=videos_, max_mb=cfg.max_video // 2 ** 20,
-                               left=[a for a in media.ANGLES if a not in {m["angle"] for m in images}])
+                               left=[a for a in media.ANGLES if a not in {m["angle"] for m in images}], script=media.video_brief(p, [m["angle"] for m in images]))
 
     def busy(sql, *a):
         return g.db.one("SELECT 1 FROM posts p JOIN videos v ON v.id=p.video_id WHERE p.status='pending' AND " + sql, *a)
@@ -327,7 +355,8 @@ def make_app(cfg=None):
             rows = [v for v in rows if not v["states"]]
         elif state in STATUSES:
             rows = [v for v in rows if state in (v["states"] or "").split(",")]
-        return render_template("videos.html", rows=rows, q=q, state=state)
+        soon = datetime.now(ZoneInfo(g.user["timezone"])) + timedelta(days=1)
+        return render_template("videos.html", rows=rows, q=q, state=state, steps=STEPS, soon=soon.strftime("%Y-%m-%dT18:00"), channels=g.db.all("SELECT * FROM channels WHERE user_id=? AND ok=1", g.user["id"]))
 
     @app.route("/videos/<int:i>", methods=["GET", "POST"])
     @member
@@ -358,7 +387,7 @@ def make_app(cfg=None):
             if f and f.filename:
                 data = f.read(20 * 2 ** 20)
             else:
-                m = image_of(int(request.form.get("image") or 0))
+                m = image_of(number(request.form.get("image")))
                 data = r2.get(m["key"])
             jpeg = media.clean_image(data, True)
             if jpeg is None:
@@ -384,19 +413,85 @@ def make_app(cfg=None):
         return redirect(url_for("project", i=v["project_id"]))
 
     # --- schedule ---
+    def plan(v, ch, at, text=None):
+        pid = g.db.add("posts", video_id=v["id"], channel_id=ch["id"], channel_title=ch["title"], title=v["title"], description=v["description"], tags=v["tags"], visibility=v["visibility"],
+                       publish_at=at, created=int(time.time()))
+        g.db.note(pid, text or f"Scheduled for {when(at)}.")
+        return pid
+
+    @app.post("/videos/series")
+    @member
+    def series():
+        """Plan several videos in one step, for example one every day at 6 PM."""
+        back, ch, step = url_for("videos"), channel_of(), request.form.get("step", "1")
+        rows = [video_of(number(x)) for x in dict.fromkeys(request.form.getlist("video"))][:50][::-1]
+        first = to_utc(field("at"))
+        if not rows or not ch or step not in STEPS or first is None or first <= time.time():
+            return fail("Choose at least one video." if not rows else "Choose a YouTube channel." if not ch else "Choose a start time in the future.", back)
+        for v in rows:
+            problem = media.check_text(v["title"], v["description"], v["tags"])
+            if problem:
+                return fail(f"{v['title'] or v['filename']}: {problem}", back)
+        start = datetime.strptime(field("at"), "%Y-%m-%dT%H:%M")               # days are added to the local time, so 6 PM stays 6 PM
+        for n, v in enumerate(rows):
+            plan(v, ch, to_utc((start + timedelta(days=n * int(step))).strftime("%Y-%m-%dT%H:%M")))
+        flash(f"{len(rows)} videos are planned, {STEPS[step]}, from {when(first)}.", "ok")
+        return redirect(url_for("calendar", month=field("at")[:7]))
+
+    @app.route("/calendar")
+    @member
+    def calendar():
+        zone = ZoneInfo(g.user["timezone"])
+        today = datetime.now(zone).date()
+        try:
+            first = datetime.strptime(request.args.get("month", ""), "%Y-%m").date()
+            first = first if 2000 <= first.year <= 2200 else today.replace(day=1)
+        except ValueError:
+            first = today.replace(day=1)
+        begin, after = first - timedelta(days=first.weekday()), (first + timedelta(days=32)).replace(day=1)
+        days = [begin + timedelta(days=n) for n in range(((after - begin).days + 6) // 7 * 7)]
+        posts = g.db.all(JOINED + " ORDER BY p.publish_at", g.user["id"])
+        by_day = {}
+        for p in posts:
+            by_day.setdefault(datetime.fromtimestamp(p["publish_at"], zone).date(), []).append(p)
+        return render_template("calendar.html", days=[(d, by_day.get(d, [])) for d in days], first=first, today=today, before=(first - timedelta(days=1)).strftime("%Y-%m"),
+                               after=after.strftime("%Y-%m"), stamp=stamp(posts))
+
+    @app.post("/posts/<int:i>/move")
+    @member
+    def post_move(i):
+        """The calendar sends the new day. The time of day stays the same."""
+        p = post_of(i)
+        at = to_utc(field("day", 10) + "T" + when(p["publish_at"], "%H:%M"))
+        if at is None or at <= time.time():
+            return jsonify(error="This time is in the past."), 400
+        if not g.db.run("UPDATE posts SET publish_at=? WHERE id=? AND status='scheduled'", at, i):
+            return jsonify(error="Only scheduled videos can be moved."), 400
+        g.db.note(i, f"Moved to {when(at)}.")
+        return jsonify(ok=when(at))
+
+    @app.post("/results")
+    @member
+    def results():
+        """Read views and likes now instead of waiting for the next round."""
+        if not g.db.one("SELECT 1 FROM posts p JOIN channels c ON c.id=p.channel_id WHERE c.user_id=? AND p.status='successful'", g.user["id"]):
+            return fail("There is no published video yet.", url_for("dashboard"))
+        n = sch.read_numbers(g.user["id"])
+        flash(f"Views and likes of {n} videos were read from YouTube." if n else "YouTube gave no numbers. Try again later.", "ok" if n else "bad")
+        return redirect(url_for("dashboard"))
+
     @app.post("/videos/<int:i>/schedule")
     @member
     def schedule(i):
         v, back = video_of(i), url_for("video", i=i)
-        ch = g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", request.form.get("channel"), g.user["id"])
+        ch = channel_of()
         now = request.form.get("do") == "now"
         at = int(time.time()) if now else to_utc(field("at"))
         problem = ("Connect a YouTube channel first." if not ch else "Choose a date and time." if at is None else "This time is in the past. Choose a later time." if not now and at <= time.time()
                    else media.check_text(v["title"], v["description"], v["tags"]))
         if problem:
             return fail(problem, back)
-        pid = g.db.add("posts", video_id=i, channel_id=ch["id"], channel_title=ch["title"], title=v["title"], description=v["description"], tags=v["tags"], visibility=v["visibility"], publish_at=at, created=int(time.time()))
-        g.db.note(pid, "Publishing was requested for now." if now else f"Scheduled for {when(at)}.")
+        pid = plan(v, ch, at, "Publishing was requested for now." if now else None)
         flash("Publishing starts in a few seconds." if now else f"Scheduled for {when(at)}. You can close this website.", "ok")
         return redirect(url_for("post", i=pid))
 
@@ -406,14 +501,15 @@ def make_app(cfg=None):
         p, back = post_of(i), url_for("post", i=i)
         if request.method == "POST":
             t, at = text_form(), to_utc(field("at"))
-            ch = g.db.one("SELECT * FROM channels WHERE id=? AND user_id=? AND ok=1", request.form.get("channel"), g.user["id"])
+            ch = channel_of()
             problem = ("Choose a YouTube channel." if not ch else "Choose a date and time." if at is None else "This time is in the past. Choose a later time." if at <= time.time()
+                       else "This video is already on YouTube. Press Try again to finish it." if p["youtube_id"]
                        else media.check_text(t["title"], t["description"], t["tags"]))
             if problem:
                 return fail(problem, back)
             # the status is checked again inside the UPDATE, because the scheduler may have started in the meantime
             n = g.db.run("""UPDATE posts SET title=?, description=?, tags=?, visibility=?, channel_id=?, channel_title=?, publish_at=?, status='scheduled', attempts=0, progress=0,
-                         session='', message='', finished=NULL WHERE id=? AND status IN ('scheduled','failed')""", *t.values(), ch["id"], ch["title"], at, i)
+                         session='', message='', finished=NULL WHERE id=? AND youtube_id='' AND status IN ('scheduled','failed')""", *t.values(), ch["id"], ch["title"], at, i)
             if not n:
                 return fail("The upload has already started, so it cannot be changed.", back)
             g.db.note(i, f"Changed. Scheduled for {when(at)}.")
@@ -460,7 +556,7 @@ def make_app(cfg=None):
     @member
     def callback():
         state, verifier = session.pop("oauth", None) or ("", "")
-        if not state or not secrets.compare_digest(state, request.args.get("state", "")):
+        if not state or not same(state, request.args.get("state", "")):
             return fail("The sign-in could not be checked. Please try again.", url_for("accounts"))
         if request.args.get("error") or not request.args.get("code"):
             return fail("The channel was not connected, because permission was not given.", url_for("accounts"))
@@ -498,7 +594,15 @@ def make_app(cfg=None):
     @member
     def settings():
         if request.method == "POST":
-            if field("timezone") in ZONES and field("name", 80):
+            if "old" in request.form:
+                new = request.form.get("password", "")
+                if not check_password_hash(g.user["password"], request.form["old"]):
+                    return fail("The current password is wrong.", url_for("settings"))
+                if len(new) < 8 or new != request.form.get("again"):
+                    return fail("Write the same new password twice, with at least 8 characters.", url_for("settings"))
+                g.db.run("UPDATE users SET password=? WHERE id=?", generate_password_hash(new), g.user["id"])
+                flash("The password was changed.", "ok")
+            elif field("timezone") in ZONES and field("name", 80):
                 g.db.run("UPDATE users SET timezone=?, name=? WHERE id=?", field("timezone"), field("name", 80), g.user["id"])
                 flash("Saved. Times on the website now use this time zone. Scheduled videos keep their real time.", "ok")
             return redirect(url_for("settings"))

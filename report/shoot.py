@@ -22,11 +22,12 @@ os.makedirs(OUT)
 app, google, r2 = practice.start(tempfile.mkdtemp(), "http://localhost:5055", TICK_SECONDS="1", RETRY_SECONDS="4,4,4", CHUNK_KB="256")
 threading.Thread(target=make_server("127.0.0.1", 5055, app, threaded=True).serve_forever, daemon=True).start()
 app.scheduler.start()
+app_db = practice.DB(app.cfg.db)
 local = lambda **d: (datetime.now(ZoneInfo("Asia/Karachi")) + timedelta(**d)).strftime("%Y-%m-%dT%H:%M")   # noqa: E731
 
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=["--host-resolver-rules=MAP localhost 127.0.0.1"])
-    ctx = b.new_context(viewport=dict(width=1100, height=800), device_scale_factor=1.5, timezone_id="Asia/Karachi")
+    ctx = b.new_context(viewport=dict(width=1240, height=860), device_scale_factor=1.5, timezone_id="Asia/Karachi")
     p, errors = ctx.new_page(), []
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -76,12 +77,33 @@ with sync_playwright() as pw:
     expect(p.locator(".st").first).to_have_text("scheduled")
     first = p.url
     shot("07_scheduled")
-    for n, (d, title) in enumerate([(dict(days=1, hours=2), "Clay mug: how it is made"), (dict(days=3), "Eid gift idea: clay mug"), (dict(days=5, hours=1), "Clay mug from every angle")]):
-        go("/videos/1")
+    # three more videos, planned together: one every 2 days at 6 PM
+    for title, front in [("Clay mug: how it is made", 2), ("Eid gift idea: clay mug", 3), ("Clay mug from every angle", 4)]:
+        go("/projects/1")
+        p.set_input_files("[name=video]", f"{S}/mug_video.webm")
+        p.click("text=Upload video")
+        expect(p.locator(".msg.ok")).to_contain_text("stored in Cloudflare R2")
         p.fill("[name=title]", title)
+        expect(p.locator("[data-show=title]")).to_have_text(title)            # the YouTube preview follows the typing
         p.click("text=Save details")
-        p.fill("[name=at]", local(**d))
-        p.click("button:text-is('Schedule')")
+        p.click(f".pick button:nth-child({front})")
+    go("/videos?state=new")
+    for box in p.locator("[name=video]").all():
+        box.check()
+    p.fill("[name=at]", (datetime.now(ZoneInfo("Asia/Karachi")) + timedelta(days=1)).strftime("%Y-%m-%dT18:00"))
+    p.select_option("[name=step]", "2")
+    shot("13_series")
+    p.click("text=Schedule chosen videos")
+    expect(p.locator(".msg.ok")).to_contain_text("3 videos are planned, every 2 days")
+
+    # drag one video to the next day in the calendar
+    video = app_db.one("SELECT * FROM posts WHERE title='Clay mug: how it is made'")
+    day = datetime.fromtimestamp(video["publish_at"], ZoneInfo("Asia/Karachi")) + timedelta(days=1)
+    go("/calendar?month=" + (day - timedelta(days=1)).strftime("%Y-%m"))
+    p.drag_and_drop(f"[data-id='{video['id']}']", f"[data-day='{day:%Y-%m-%d}']")
+    p.wait_for_load_state("networkidle")
+    expect(p.locator(f"[data-day='{day:%Y-%m-%d}'] [data-id='{video['id']}']")).to_have_count(1)
+    assert app_db.one("SELECT publish_at FROM posts WHERE id=?", video["id"])[0] - video["publish_at"] == 86400
     p.goto(first)
     expect(p.locator("#live .st")).to_have_text("successful", timeout=80000)    # the page changes by itself
     p.wait_for_timeout(500)
@@ -89,6 +111,8 @@ with sync_playwright() as pw:
     assert google.videos and next(iter(google.videos.values()))["data"] == open(f"{S}/mug_video.webm", "rb").read()
 
     go("/dashboard")
+    p.click("text=Update now")
+    expect(p.locator(".msg.ok")).to_contain_text("were read from YouTube")
     p.goto(p.locator("text=Watch on YouTube").get_attribute("href"))
     expect(p.locator("h1")).to_have_text("Handmade Clay Mug | Mitti Studio")
 
@@ -109,10 +133,16 @@ with sync_playwright() as pw:
     p.click("text=Publish now")
     expect(p.locator("#live .msg")).to_contain_text("busy", timeout=30000)
     go("/dashboard")
-    shot("10_dashboard")
+    p.click("text=Update now")
+    go("/dashboard")
+    p.wait_for_timeout(1200)
+    p.set_viewport_size(dict(width=1240, height=1010))
+    shot("10_dashboard", False)
+    go("/calendar")
+    shot("14_calendar", False)
 
     phone = b.new_context(viewport=dict(width=390, height=800), device_scale_factor=2, storage_state=ctx.storage_state()).new_page()
-    for u, n in (("/dashboard", "11_phone"), ("/videos/1", ""), ("/projects/1", ""), ("/accounts", ""), ("/videos", ""), ("/projects", ""), ("/", ""), ("/settings", "")):
+    for u, n in (("/dashboard", "11_phone"), ("/videos/1", ""), ("/projects/1", ""), ("/accounts", ""), ("/videos", ""), ("/projects", ""), ("/", ""), ("/settings", ""), ("/calendar", "15_phone_calendar")):
         phone.goto("http://localhost:5055" + u)
         wide = phone.evaluate("document.documentElement.scrollWidth")
         assert wide <= 390, (u, wide)
