@@ -19,6 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Unpack the code
         run: |
+          for p in bundle/*.patch; do [ ! -f "$p" ] || git apply --unidiff-zero "$p"; done
           python - <<'EOF'
           import glob, os, re, shutil
           for part in sorted(glob.glob("bundle/*.txt")):
@@ -35,7 +36,7 @@ jobs:
         run: |
           pip install -q -r requirements-dev.txt
           playwright install --with-deps chromium
-          sudo apt-get install -y -qq ffmpeg libreoffice-writer fonts-crosextra-carlito fonts-noto-core
+          sudo apt-get install -y -qq ffmpeg libreoffice-writer fonts-crosextra-carlito fonts-noto-core fonts-inter
       - name: Automated tests
         shell: bash
         run: |
@@ -45,17 +46,19 @@ jobs:
       - name: Start it like a user does
         run: |
           python practice.py & sleep 6
-          curl -sf http://localhost:5000 | grep "Upload the product video once"
+          curl -sf http://localhost:5000 | grep "Plan the video today"
           kill %1
       - name: Start it in Docker
         run: |
           docker build -q -t scheduler .
           docker run -d --name website -p 5001:5000 scheduler
           sleep 6
-          curl -sf http://localhost:5001 | grep "Upload the product video once" || (docker logs website; exit 1)
+          curl -sf http://localhost:5001 | grep "Plan the video today" || (docker logs website; exit 1)
           docker rm -f website
       - name: Full run in a browser and pictures
         run: python report/shoot.py
+      - name: Record the demo film
+        run: python report/demo.py
       - name: Report
         run: |
           python report/make_report.py
@@ -71,5 +74,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Build: code, samples, tests, screenshots and report" || echo "Nothing new"
+          git commit -m "Build: code, samples, tests, screenshots, demo and report" || echo "Nothing new"
           git push
