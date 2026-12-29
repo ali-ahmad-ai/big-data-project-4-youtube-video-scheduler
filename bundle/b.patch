@@ -1,0 +1,386 @@
+--- /dev/null
++++ b/report/demo.py
+@@ -0,0 +1,132 @@
++"""Record a short film of the whole website for docs/index.html. It runs in practice mode, and every page says so."""
++import logging
++import os
++import subprocess
++import sys
++import tempfile
++import threading
++import time
++from datetime import datetime, timedelta
++from zoneinfo import ZoneInfo
++
++from playwright.sync_api import expect, sync_playwright
++from werkzeug.serving import make_server
++
++HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path.insert(0, HERE)
++import practice  # noqa: E402
++
++logging.getLogger("werkzeug").setLevel(logging.ERROR)
++S, ZONE, SIZE = os.path.join(HERE, "samples"), ZoneInfo("Asia/Karachi"), dict(width=1280, height=720)
++app, google, r2 = practice.start(tempfile.mkdtemp(), "http://localhost:5056", TICK_SECONDS="1", CHUNK_KB="256")
++threading.Thread(target=make_server("127.0.0.1", 5056, app, threaded=True).serve_forever, daemon=True).start()
++app.scheduler.start()
++BAR = """text => { let b = document.getElementById("caption") || document.body.appendChild(Object.assign(document.createElement("div"), {id: "caption"}));
++Object.assign(b.style, {position: "fixed", left: "50%", bottom: "22px", transform: "translateX(-50%)", background: "#0d1420", color: "#fff", padding: "12px 24px",
++borderRadius: "10px", font: "600 21px system-ui, sans-serif", zIndex: 99, width: "max-content", maxWidth: "88%", textAlign: "center"}); b.textContent = text; }"""
++
++with sync_playwright() as pw:
++    b = pw.chromium.launch(args=["--host-resolver-rules=MAP localhost 127.0.0.1"])
++    folder = tempfile.mkdtemp()
++    ctx = b.new_context(viewport=SIZE, record_video_dir=folder, record_video_size=SIZE, timezone_id="Asia/Karachi")
++    p, born, idle = ctx.new_page(), time.time(), []                           # idle: waiting times that are cut from the film
++    p.on("dialog", lambda d: d.accept())
++    go = lambda u: p.goto("http://localhost:5056" + u)                        # noqa: E731
++
++    def say(text, seconds=3.0):
++        p.evaluate(BAR, text)
++        p.wait_for_timeout(seconds * 1000)
++
++    def show(selector):
++        p.locator(selector).first.evaluate("e => e.scrollIntoView({behavior: 'smooth', block: 'center'})")
++        p.wait_for_timeout(700)
++
++    go("/")
++    say("Product Video Scheduler: a short tour in practice mode")
++    p.click("text=Create an account")
++    for k, v in dict(name="Ali Ahmad", email="ali@example.com", password="practice-only-1", again="practice-only-1").items():
++        p.fill(f"[name={k}]", v)
++    say("1. Create an account and choose the time zone")
++    p.click("text=Create account")
++    go("/accounts")
++    say("2. Connect a YouTube channel with Google OAuth 2.0", 2.5)
++    p.click("text=Connect a YouTube channel")
++    say("The practice page stands in for Google's permission page")
++    p.click("#yes")
++    say("The channel is connected. Its tokens are stored encrypted")
++    go("/projects")
++    for k, v in dict(name="Handmade Clay Mug", brand="Mitti Studio", category="Kitchen", price="Rs. 1,200", details="Handmade clay mug with a blue band. It holds 350 ml.").items():
++        p.fill(f"[name={k}]", v)
++    say("3. Create a project for the product")
++    p.click("text=Create project")
++    p.set_input_files("[name=images]", [f"{S}/mug_{a}.jpg" for a in ("front", "left", "right", "top")])
++    p.click("text=Upload images")
++    expect(p.locator(".shots form")).to_have_count(4)
++    say("4. Product images from different angles")
++    show("details")
++    p.click("summary")
++    say("Images and a ready text for any outside video tool")
++    for n, title in enumerate(["Handmade Clay Mug | Mitti Studio", "Clay mug: how it is made", "Eid gift idea: clay mug", "Clay mug from every angle"]):
++        go("/projects/1")
++        p.set_input_files("[name=video]", f"{S}/mug_video.webm")
++        p.click("text=Upload video")
++        expect(p.locator(".msg.ok")).to_contain_text("stored in Cloudflare R2")
++        if n == 0:
++            say("5. The finished video goes to R2 storage. Details are filled in")
++            p.evaluate("document.querySelector('video').muted = true; document.querySelector('video').play()")
++            say("Preview the video and see how it will look on YouTube", 4)
++            idle.append([time.time()])
++            while datetime.now().second > 25:                                 # the rest of the tour needs about 30 seconds
++                p.wait_for_timeout(300)
++            idle[-1].append(time.time())
++            p.fill("[name=at]", (datetime.now(ZONE) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M"))
++            show("[name=at]")
++            say("6. Choose the date and time: the next minute", 2.5)
++            p.click("button:text-is('Schedule')")
++            expect(p.locator("#live .st")).to_have_text("scheduled")
++            first = p.url
++            say("From now on, the scheduler does the work", 2.5)
++        else:
++            p.fill("[name=title]", title)
++            p.click("text=Save details")
++            p.click(f".pick button:nth-child({n + 1})")
++    go("/videos?state=new")
++    for box in p.locator("[name=video]").all():
++        box.check()
++        p.wait_for_timeout(300)
++    p.select_option("[name=step]", "2")
++    show(".series")
++    say("7. Or plan several videos at once: one every 2 days")
++    p.click("text=Schedule chosen videos")
++    p.wait_for_load_state("networkidle")
++    item = p.locator("[data-id]", has_text="how it is made")
++    item.scroll_into_view_if_needed()
++    say("8. Drag a video to another day in the calendar", 2)
++    day = datetime.strptime(item.evaluate("e => e.closest('[data-day]').dataset.day"), "%Y-%m-%d") + timedelta(days=1)
++    item.drag_to(p.locator(f"[data-day='{day:%Y-%m-%d}']"))
++    p.wait_for_load_state("networkidle")
++    say("Moved. The time of day stays the same", 2.5)
++    p.goto(first)
++    say("9. Waiting for the chosen time. Nobody clicks anything (wait shortened)", 3)
++    idle.append([time.time()])
++    end = time.time() + 90
++    while p.locator("#live .st").inner_text() != "successful" and time.time() < end:
++        p.wait_for_timeout(300)
++    idle[-1].append(max(idle[-1][0], time.time() - 1.5))
++    expect(p.locator("#live .st")).to_have_text("successful")
++    p.evaluate(BAR, "Published automatically, with title, tags, thumbnail and link")
++    p.wait_for_timeout(4000)
++    go("/dashboard")
++    p.click("text=Update now")
++    say("10. The dashboard: status, next video, views and likes", 4)
++    show(".total")
++    say("In practice mode, these numbers are invented", 3)
++    show("table")
++    say("Practice mode uses the same program code as real publishing", 4)
++    ctx.close()
++    b.close()
++cut = "select='not(" + "+".join(f"between(t,{a - born - 0.5:.2f},{z - born - 0.5:.2f})" for a, z in idle) + ")',setpts=N/FRAME_RATE/TB"
++raw = os.path.join(folder, os.listdir(folder)[0])
++subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.5", "-i", raw, "-vf", cut, "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", os.path.join(HERE, "docs", "demo.mp4")], check=True)
++subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-sseof", "-13", "-i", os.path.join(HERE, "docs", "demo.mp4"), "-frames:v", "1", os.path.join(HERE, "docs", "poster.jpg")], check=True)
++print("Saved docs/demo.mp4")
+--- a/report/make_report.py
++++ b/report/make_report.py
+@@ -81,0 +82,11 @@
++def pair(a, b, caption, width):
++    q = para()
++    q.paragraph_format.keep_with_next = True
++    for name in (a, b):
++        q.add_run().add_picture(os.path.join(HERE, "screenshots", name + ".png"), width=Inches(width))
++        q.add_run("   ")
++    FIG[0] += 1
++    r = para(f"Figure {FIG[0]}. {caption}").runs[0]
++    r.italic, r.font.size = True, Pt(10)
++
++
+@@ -85,0 +97 @@
++link("Demo video: ", "https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/")
+@@ -89 +101 @@
+-     "uploads a finished video, connects a YouTube channel and chooses a date and time. A background scheduler then publishes the video with its title, description, tags, thumbnail and visibility.")
++     "uploads a finished video, connects a YouTube channel and chooses a date and time, or plans several videos in one step. A background scheduler then publishes the video with its title, description, tags, thumbnail and visibility.")
+@@ -104 +116,6 @@
+-    ["6. Dashboard", "Scheduled, pending, successful and failed videos", "8"]], [2.55, 3.05, 0.65])
++    ["6. Dashboard", "All four statuses, links, edit and delete", "8"]], [2.55, 3.05, 0.65])
++
++h("More than the brief asks for", 2)
++points("A calendar in which a scheduled video is dragged to another day.", "A series: several videos planned in one step, for example one every two days.",
++       "Views, likes and comments of the published videos, read from YouTube.", "A preview of the YouTube entry, and a ready text for outside AI video tools.",
++       "Three uploads at the same time, so a long video does not delay the next one.")
+@@ -115,2 +132,2 @@
+-     "and the user can change it. All images can be downloaded as one ZIP file, ready for an outside video tool.")
+-picture("05_project", "A project with four product images, before the video upload.", 4.1)
++     "and the user can change it. All images can be downloaded as one ZIP file, ready for an outside video tool. A ready text for AI video tools can be copied. It is written from the product details and the list of angles.")
++picture("05_project", "A project with four product images, before the video upload.", 3.5)
+@@ -123 +140 @@
+-picture("04_channel", "A connected channel in practice mode.", 3.9)
++picture("04_channel", "A connected channel in practice mode.", 3.3)
+@@ -127,2 +144,2 @@
+-     "For a preview, the website creates a link that stops working after 15 minutes. The title, description, tags and thumbnail are filled in from the product details and the front image.")
+-picture("06_video", "Preview, schedule, YouTube details and thumbnail of one video.", 4.4)
++     "For a preview, the website creates a link that stops working after 15 minutes. The title, description, tags and thumbnail are filled in from the product details and the front image. A preview shows how the entry will look on YouTube and changes while the user types.")
++picture("06_video", "Preview, schedule, YouTube details and thumbnail of one video.", 4.2)
+@@ -135,0 +153,6 @@
++h("Series and calendar", 2)
++para("On the Videos page, the user can choose several videos, a start time and a step such as every day or every two days. Each video keeps its own title and thumbnail. "
++     "The step is counted in local time, so 6 PM stays 6 PM even when the clocks change. The calendar shows the whole month. A scheduled video can be dragged to another day, and dates in the past are refused.")
++picture("13_series", "Three videos planned in one step, one every two days.", 4.2)
++picture("14_calendar", "The calendar after one video was dragged from Wednesday to Thursday.", 4.0)
++
+@@ -141 +164 @@
+-       "One database command takes a video from the list, so two workers cannot publish the same video twice.",
++       "One database command takes a video from the list, so the three upload workers never publish the same video twice.",
+@@ -143,2 +166,2 @@
+-picture("08_published", "A video that was published at the chosen time without any click.", 5.0)
+-picture("09_retry", "History of an upload with a planned error. It continued where it stopped.", 3.6)
++picture("08_published", "A video that was published at the chosen time without any click.", 4.1)
++picture("09_retry", "History of an upload with a planned error. It continued where it stopped.", 2.5)
+@@ -148,2 +171,3 @@
+-picture("10_dashboard", "Dashboard with scheduled, pending, successful and failed videos.", 4.4)
+-picture("11_phone", "The dashboard on a phone.", 1.9)
++para("It also shows the time left until the next video, the views and likes read from YouTube, and how much of the free limits is used. If a channel has lost its permission, a warning appears before the next video fails. In practice mode, the numbers of views and likes are invented.")
++picture("10_dashboard", "Dashboard with scheduled, pending, successful and failed videos.", 5.2)
++pair("11_phone", "15_phone_calendar", "The dashboard and the calendar on a phone.", 1.95)
+@@ -156,2 +180,3 @@
+-                           ["Another user opens the project, video or status page", "Page does not exist"], ["The permission at Google has ended", "Failed, with a request to connect again"]], [3.9, 2.35])
+-para("A second check uses the website in a real browser from registration to the published video. It schedules a video for the next minute, waits and compares the published file with the original. They were identical.")
++                           ["Another user opens the project, video or status page", "Page does not exist"], ["The permission at Google has ended", "Failed, with a request to connect again"],
++                           ["Three slow uploads are due at the same time", "All three run together"], ["Views and likes, also for a video deleted on YouTube", "Read correctly, a note is shown"], ["Wrong form values, very large numbers, Urdu letters", "A clear message, never a crash"]], [3.9, 2.35])
++para("A second check uses the website in a real browser from registration to the published video. It schedules a video for the next minute, waits and compares the published file with the original. They were identical. The same run plans the series and drags a video in the calendar.")
+@@ -159,0 +185,6 @@
++h("Faults found while testing", 2)
++para("After the first version, the website was tested with wrong and unusual input. These faults were found and corrected, and each one now has its own test:")
++table(["Fault in the first version", "Correction"], [["Urdu letters in a hidden form value caused a server error", "The request is refused with a clear message"], ["Very large numbers in an address caused a server error", "The page does not exist"],
++                                                    ["One long upload delayed every other video", "Three uploads run at the same time"], ["A lost permission was noticed only when a video failed", "The dashboard warns earlier"],
++                                                    ["A video already on YouTube could be scheduled again after an error", "Only the missing step can be repeated"]], [3.4, 2.85])
++
+@@ -165 +196 @@
+-       "The program must run all the time, on a computer that stays on or on a server. It is not hosted on a public address yet.",
++       "The program must run all the time, on a computer that stays on or on a server. The website is not hosted on a public address yet. The demo link shows a recording.",
+@@ -168 +199 @@
+-para("The platform connects video management, cloud storage, scheduling and YouTube publishing in one place. After the user chooses a time, no manual step is left. Possible next steps are public hosting, e-mail messages after publishing and a series plan for several videos.")
++para("The platform connects video management, cloud storage, scheduling and YouTube publishing in one place. After the user chooses a time, no manual step is left. Possible next steps are public hosting and e-mail messages after publishing.")
+--- a/report/shoot.py
++++ b/report/shoot.py
+@@ -24,0 +25 @@
++app_db = practice.DB(app.cfg.db)
+@@ -29 +30 @@
+-    ctx = b.new_context(viewport=dict(width=1100, height=800), device_scale_factor=1.5, timezone_id="Asia/Karachi")
++    ctx = b.new_context(viewport=dict(width=1240, height=860), device_scale_factor=1.5, timezone_id="Asia/Karachi")
+@@ -79,2 +80,6 @@
+-    for n, (d, title) in enumerate([(dict(days=1, hours=2), "Clay mug: how it is made"), (dict(days=3), "Eid gift idea: clay mug"), (dict(days=5, hours=1), "Clay mug from every angle")]):
+-        go("/videos/1")
++    # three more videos, planned together: one every 2 days at 6 PM
++    for title, front in [("Clay mug: how it is made", 2), ("Eid gift idea: clay mug", 3), ("Clay mug from every angle", 4)]:
++        go("/projects/1")
++        p.set_input_files("[name=video]", f"{S}/mug_video.webm")
++        p.click("text=Upload video")
++        expect(p.locator(".msg.ok")).to_contain_text("stored in Cloudflare R2")
+@@ -81,0 +87 @@
++        expect(p.locator("[data-show=title]")).to_have_text(title)            # the YouTube preview follows the typing
+@@ -83,2 +89,18 @@
+-        p.fill("[name=at]", local(**d))
+-        p.click("button:text-is('Schedule')")
++        p.click(f".pick button:nth-child({front})")
++    go("/videos?state=new")
++    for box in p.locator("[name=video]").all():
++        box.check()
++    p.fill("[name=at]", (datetime.now(ZoneInfo("Asia/Karachi")) + timedelta(days=1)).strftime("%Y-%m-%dT18:00"))
++    p.select_option("[name=step]", "2")
++    shot("13_series")
++    p.click("text=Schedule chosen videos")
++    expect(p.locator(".msg.ok")).to_contain_text("3 videos are planned, every 2 days")
++
++    # drag one video to the next day in the calendar
++    video = app_db.one("SELECT * FROM posts WHERE title='Clay mug: how it is made'")
++    day = datetime.fromtimestamp(video["publish_at"], ZoneInfo("Asia/Karachi")) + timedelta(days=1)
++    go("/calendar?month=" + (day - timedelta(days=1)).strftime("%Y-%m"))
++    p.drag_and_drop(f"[data-id='{video['id']}']", f"[data-day='{day:%Y-%m-%d}']")
++    p.wait_for_load_state("networkidle")
++    expect(p.locator(f"[data-day='{day:%Y-%m-%d}'] [data-id='{video['id']}']")).to_have_count(1)
++    assert app_db.one("SELECT publish_at FROM posts WHERE id=?", video["id"])[0] - video["publish_at"] == 86400
+@@ -91,0 +114,2 @@
++    p.click("text=Update now")
++    expect(p.locator(".msg.ok")).to_contain_text("were read from YouTube")
+@@ -112 +136,7 @@
+-    shot("10_dashboard")
++    p.click("text=Update now")
++    go("/dashboard")
++    p.wait_for_timeout(1200)
++    p.set_viewport_size(dict(width=1240, height=1010))
++    shot("10_dashboard", False)
++    go("/calendar")
++    shot("14_calendar", False)
+@@ -115 +145 @@
+-    for u, n in (("/dashboard", "11_phone"), ("/videos/1", ""), ("/projects/1", ""), ("/accounts", ""), ("/videos", ""), ("/projects", ""), ("/", ""), ("/settings", "")):
++    for u, n in (("/dashboard", "11_phone"), ("/videos/1", ""), ("/projects/1", ""), ("/accounts", ""), ("/videos", ""), ("/projects", ""), ("/", ""), ("/settings", ""), ("/calendar", "15_phone_calendar")):
+--- a/tests/test_platform.py
++++ b/tests/test_platform.py
+@@ -40 +40 @@
+-        self.app, self.google, self.r2 = practice.start(str(folder), "http://localhost:5000", CHUNK_KB="256", RETRY_SECONDS="0,0,0")
++        self.app, self.google, self.r2 = practice.start(str(folder), "http://localhost:5000", CHUNK_KB="256", RETRY_SECONDS="0,0,0", STATS_SECONDS="0.3")
+@@ -213 +213 @@
+-    assert b"Tue 15 Jan 2030, 06:30 PM" in ready.c.get("/posts/1").data
++    assert b"Tue 15 Jan 2030, 6:30 PM" in ready.c.get("/posts/1").data
+@@ -379,0 +380,79 @@
++def test_lost_permission_is_shown_before_a_video_fails(ready):
++    ready.schedule()
++    ready.db.run("UPDATE channels SET ok=0")
++    page = ready.c.get("/dashboard").data
++    assert b"lost its YouTube permission" in page and b"1 scheduled video cannot" in page
++
++
++# 7. Calendar, series and results
++def test_calendar_shows_the_month_and_moves_a_video(ready):
++    ready.post("/videos/1/schedule", channel=1, at="2031-03-10T18:30")
++    assert b"March 2031" in ready.c.get("/calendar?month=2031-03").data and b'data-id="1"' in ready.c.get("/calendar?month=2031-03").data
++    assert ready.c.post("/posts/1/move", data={"day": "2031-03-20"}, headers={"X-CSRF": ready.csrf()}).status_code == 200
++    assert ready.one()["publish_at"] == datetime(2031, 3, 20, 13, 30, tzinfo=timezone.utc).timestamp()
++    assert ready.c.post("/posts/1/move", data={"day": "2020-01-01"}, headers={"X-CSRF": ready.csrf()}).status_code == 400
++    ready.db.run("UPDATE posts SET status='successful'")
++    assert ready.c.post("/posts/1/move", data={"day": "2031-03-25"}, headers={"X-CSRF": ready.csrf()}).status_code == 400
++    for month in ("", "abc", "0001-01", "9999-12"):
++        assert ready.c.get("/calendar?month=" + month).status_code == 200
++
++
++def test_series_plans_one_video_every_day_at_the_same_local_time(site):
++    site.join(zone="Europe/Berlin")                                           # clocks change on 30 March 2031
++    site.connect()
++    site.video()
++    for _ in range(2):
++        site.post("/projects/1/videos", video=(io.BytesIO(VIDEO), "more.mp4"))
++    site.post("/videos/series", video=["3", "1", "2", "1"], channel=1, at="2031-03-29T18:00", step="1")
++    rows = site.db.all("SELECT * FROM posts ORDER BY publish_at")
++    assert len(rows) == 3 and [datetime.fromtimestamp(r["publish_at"], ZoneInfo("Europe/Berlin")).strftime("%d %H:%M") for r in rows] == ["29 18:00", "30 18:00", "31 18:00"]
++
++
++def test_series_refuses_videos_of_other_users(ready):
++    other = ready.app.test_client()
++    ready.join("eve@example.com", other)
++    assert ready.post("/videos/series", other, video="1", channel=1, at="2031-03-29T18:00", step="1").status_code == 404 and not ready.one()
++
++
++def test_views_and_likes_come_back_from_youtube(ready):
++    ready.schedule()
++    ready.due()
++    assert b"Views and likes of 1 videos" in ready.post("/results").data
++    p = ready.one()
++    assert p["views"] == ready.google.videos[p["youtube_id"]]["views"] and p["likes"] is not None
++    ready.google.videos.clear()                                               # deleted on YouTube
++    ready.app.scheduler.read_numbers()
++    assert "not on YouTube any more" in ready.one()["message"]
++
++
++def test_a_slow_upload_does_not_delay_the_others(ready, monkeypatch):
++    for _ in range(3):
++        ready.schedule()
++    part, busy, most = practice.FakeGoogle.part, [], []
++
++    def slow(self, h, i, data):
++        busy.append(i)
++        most.append(len(set(busy)))
++        time.sleep(0.3)
++        try:
++            return part(self, h, i, data)
++        finally:
++            busy.remove(i)
++    monkeypatch.setattr(practice.FakeGoogle, "part", slow)
++    ready.app.cfg.tick = 0.1
++    ready.db.run("UPDATE posts SET publish_at=?", int(time.time()) - 1)
++    ready.app.scheduler.start()
++    end = time.time() + 20
++    while ready.db.one("SELECT count(*) FROM posts WHERE status='successful'")[0] < 3 and time.time() < end:
++        time.sleep(0.1)
++    ready.app.scheduler.stop.set()
++    assert len(ready.google.videos) == 3 and max(most) == 3
++
++
++def test_a_video_on_youtube_cannot_be_scheduled_a_second_time(ready):
++    ready.schedule()
++    ready.db.run("UPDATE posts SET status='failed', youtube_id='abc'")        # uploaded, then the permission ended
++    page = ready.post("/posts/1", channel=1, at="2031-01-01T10:00", title="New", visibility="public").data
++    assert b"already on YouTube" in page and ready.one()["status"] == "failed"
++
++
+@@ -380,0 +460,28 @@
++def test_strange_input_never_breaks_a_page(ready):
++    bad = "9" * 30
++    assert ready.c.post("/projects", data={"csrf": "ڈ", "name": "x"}).status_code == 400
++    ready.c.post("/accounts/connect", data={"csrf": ready.csrf()})
++    assert ready.c.get("/oauth/callback?state=ڈ&code=x").status_code == 302
++    assert ready.post("/videos/1/thumbnail", image="abc").status_code == 404
++    for url in ("/videos/", "/posts/", "/projects/", "/file/video/"):
++        assert ready.c.get(url + bad).status_code == 404
++    for at in ("", "x", "0001-01-01T00:00", "2031-02-30T10:00"):
++        assert ready.post("/videos/1/schedule", channel=bad, at=at).status_code == 200 and not ready.one()
++
++
++def test_change_password(ready):
++    assert b"current password is wrong" in ready.post("/settings", old="no", password="new password", again="new password").data
++    ready.post("/settings", old="correct horse", password="new password", again="new password")
++    ready.post("/logout")
++    assert b"Dashboard" in ready.post("/login", email="ali@example.com", password="new password").data
++
++
++def test_old_database_is_upgraded(tmp_path):
++    import sqlite3
++    from core.db import SCHEMA
++    path = str(tmp_path / "old.db")
++    sqlite3.connect(path).executescript(SCHEMA.replace(", views INTEGER, likes INTEGER, comments INTEGER", ""))
++    db = DB(path).create()
++    assert {"views", "likes", "comments"} <= {r["name"] for r in db.all("PRAGMA table_info(posts)")}
++
++
