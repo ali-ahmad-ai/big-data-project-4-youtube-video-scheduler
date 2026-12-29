@@ -1,0 +1,26 @@
+--- a/README.md
++++ b/README.md
+@@ -7 +7,3 @@
+-**[Watch the demo video](https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/)**
++## Demo (practice mode)
++
++![Demo of the whole website](docs/demo.gif)
+--- a/report/make_report.py
++++ b/report/make_report.py
+@@ -95 +95 @@
+-para("Name: Ali Ahmad     Roll no.: F2023376095     Date: 29 December 2026")
++para("Name: Ali Ahmad     Roll no.: F2023376095     Date: 30 December 2026")
+@@ -97 +97 @@
+-link("Demo video: ", "https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/")
++link("Demo video: ", REPO + "/blob/main/docs/demo.gif")
+--- a/report/demo.py
++++ b/report/demo.py
+@@ -132 +132,3 @@
+-print("Saved docs/demo.mp4")
++subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(HERE, "docs", "demo.mp4"), "-vf",
++                "fps=4,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", os.path.join(HERE, "docs", "demo.gif")], check=True)
++print("Saved docs/demo.mp4 and docs/demo.gif")
+--- a/static/style.css
++++ b/static/style.css
+@@ -16,0 +17 @@
++.week .slot b{font-size:12px;letter-spacing:-.02em;white-space:nowrap}
