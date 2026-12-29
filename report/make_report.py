@@ -92,9 +92,9 @@ def pair(a, b, caption, width):
 
 para("Product Video Scheduler", "Title")
 para("Project 4: Automated Product Video Scheduling and YouTube Publishing Platform")
-para("Name: Ali Ahmad     Roll no.: F2023376095     Date: 29 December 2026")
+para("Name: Ali Ahmad     Roll no.: F2023376095     Date: 30 December 2026")
 link("Code: ", REPO)
-link("Demo video: ", "https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/")
+link("Demo video: ", REPO + "/blob/main/docs/demo.gif")
 
 h("1. Summary")
 para("Small brands often make product videos but upload each one to YouTube by hand. This project is a website that does the upload for them. A user adds product images, "

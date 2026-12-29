@@ -129,4 +129,6 @@ cut = "select='not(" + "+".join(f"between(t,{a - born - 0.5:.2f},{z - born - 0.5
 raw = os.path.join(folder, os.listdir(folder)[0])
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.5", "-i", raw, "-vf", cut, "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", os.path.join(HERE, "docs", "demo.mp4")], check=True)
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-sseof", "-13", "-i", os.path.join(HERE, "docs", "demo.mp4"), "-frames:v", "1", os.path.join(HERE, "docs", "poster.jpg")], check=True)
-print("Saved docs/demo.mp4")
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(HERE, "docs", "demo.mp4"), "-vf",
+                "fps=4,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", os.path.join(HERE, "docs", "demo.gif")], check=True)
+print("Saved docs/demo.mp4 and docs/demo.gif")

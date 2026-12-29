@@ -4,7 +4,9 @@ A website that stores product images and videos and publishes the videos to YouT
 
 ![Dashboard](screenshots/10_dashboard.png)
 
-**[Watch the demo video](https://ali-ahmad-ai.github.io/big-data-project-4-youtube-video-scheduler/)**
+## Demo (practice mode)
+
+![Demo of the whole website](docs/demo.gif)
 
 ## Try it now, without any keys
 
