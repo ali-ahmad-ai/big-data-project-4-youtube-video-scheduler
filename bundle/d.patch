@@ -1,5 +1,0 @@
---- a/report/make_report.py
-+++ b/report/make_report.py
-@@ -157 +157 @@
--picture("14_calendar", "The calendar after one video was dragged from Wednesday to Thursday.", 4.0)
-+picture("14_calendar", "The calendar after one video was dragged to the next day.", 4.0)

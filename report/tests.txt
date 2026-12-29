@@ -55,4 +55,4 @@ tests/test_platform.py::test_youtube_text_limits[long description] PASSED
 tests/test_platform.py::test_youtube_text_limits[long tags] PASSED
 tests/test_platform.py::test_missing_keys_are_named PASSED
 
-============================= 53 passed in 19.83s ==============================
+============================= 53 passed in 21.59s ==============================

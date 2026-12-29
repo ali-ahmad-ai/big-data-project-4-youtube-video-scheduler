@@ -154,7 +154,7 @@ h("Series and calendar", 2)
 para("On the Videos page, the user can choose several videos, a start time and a step such as every day or every two days. Each video keeps its own title and thumbnail. "
      "The step is counted in local time, so 6 PM stays 6 PM even when the clocks change. The calendar shows the whole month. A scheduled video can be dragged to another day, and dates in the past are refused.")
 picture("13_series", "Three videos planned in one step, one every two days.", 4.2)
-picture("14_calendar", "The calendar after one video was dragged from Wednesday to Thursday.", 4.0)
+picture("14_calendar", "The calendar after one video was dragged to the next day.", 4.0)
 
 h("7. Automatic publishing")
 para("The scheduler reads the video from R2 in parts of 8 MB and sends each part to YouTube. This keeps the memory use low and makes the upload reliable:")
