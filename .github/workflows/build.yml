@@ -1,0 +1,75 @@
+name: Build and test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/build.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unpack the code
+        run: |
+          python - <<'EOF'
+          import glob, os, re, shutil
+          for part in sorted(glob.glob("bundle/*.txt")):
+              text = open(part, encoding="utf-8").read()
+              for block in re.split(r"^@@@ ", text, flags=re.M)[1:]:
+                  name, body = block.split("\n", 1)
+                  name = name.strip()
+                  os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
+                  open(name, "w", encoding="utf-8").write(body.rstrip("\n") + "\n" if body.strip() else "")
+                  print("wrote", name)
+          shutil.rmtree("bundle", ignore_errors=True)
+          EOF
+      - name: Install
+        run: |
+          pip install -q -r requirements-dev.txt
+          playwright install --with-deps chromium
+          sudo apt-get install -y -qq ffmpeg libreoffice-writer fonts-crosextra-carlito fonts-noto-core
+      - name: Automated tests
+        shell: bash
+        run: |
+          set -o pipefail
+          [ -f samples/mug_video.webm ] || python samples/make_samples.py
+          python -m pytest tests -v -p no:cacheprovider | grep -v "^platform\|^rootdir\|^plugins\|^cachedir" | sed 's/ *\[ *[0-9]*%\]//' | tee report/tests.txt
+      - name: Start it like a user does
+        run: |
+          python practice.py & sleep 6
+          curl -sf http://localhost:5000 | grep "Upload the product video once"
+          kill %1
+      - name: Start it in Docker
+        run: |
+          docker build -q -t scheduler .
+          docker run -d --name s -p 5001:5000 scheduler
+          sleep 6
+          curl -sf http://localhost:5001 | grep "Upload the product video once" || (docker logs s; exit 1)
+          docker rm -f s
+      - name: Full run in a browser and pictures
+        run: python report/shoot.py
+      - name: Report
+        run: |
+          python report/make_report.py
+          soffice --headless --convert-to pdf Project_Report.docx
+      - name: Make the ZIP
+        run: |
+          rm -rf practice_data product_video_scheduler.zip
+          mkdir -p /tmp/z/product_video_scheduler
+          rsync -a --exclude .git --exclude .github --exclude __pycache__ --exclude data ./ /tmp/z/product_video_scheduler/
+          (cd /tmp/z && zip -qr "$GITHUB_WORKSPACE/product_video_scheduler.zip" product_video_scheduler)
+      - name: Save the results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Build: code, samples, tests, screenshots and report" || echo "Nothing new"
+          git push
