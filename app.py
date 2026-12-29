@@ -1,4 +1,3 @@
-@@@ app.py
 """Product Video Scheduler: the website.   Start it with:  python run.py"""
 import functools
 import io

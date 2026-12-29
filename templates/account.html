@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}{{ 'Create an account' if new else 'Log in' }}{% endblock %}{% block body %}
+<form method="post" class="box small">{{ hidden() }}<h1>{{ 'Create an account' if new else 'Log in' }}</h1>
+{% if new %}<label>Name<input name="name" value="{{ request.form.name }}" autocomplete="name" required></label>{% endif %}
+<label>E-mail<input name="email" type="email" value="{{ request.form.email }}" autocomplete="email" required></label>
+<label>Password{% if new %} <small>at least 8 characters</small>{% endif %}<input name="password" type="password" autocomplete="{{ 'new-password' if new else 'current-password' }}" required></label>
+{% if new %}<label>Password again<input name="again" type="password" autocomplete="new-password" required></label>
+<label>Time zone<select name="timezone" data-zone>{% for z in zones %}<option{{ ' selected' if z == (request.form.timezone or 'Asia/Karachi') }}>{{ z }}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn">{{ 'Create account' if new else 'Log in' }}</button>
+<p class="sub">{% if new %}Already have an account? <a href="{{ url_for('login') }}">Log in</a>{% else %}New here? <a href="{{ url_for('register') }}">Create an account</a>{% endif %}</p></form>{% endblock %}

@@ -1,0 +1,48 @@
+============================= test session starts ==============================
+collecting ... collected 43 items
+
+tests/test_platform.py::test_register_login_logout PASSED
+tests/test_platform.py::test_password_is_not_stored_as_text PASSED
+tests/test_platform.py::test_five_wrong_passwords_lock_the_login PASSED
+tests/test_platform.py::test_form_without_secret_code_is_refused PASSED
+tests/test_platform.py::test_other_users_see_nothing PASSED
+tests/test_platform.py::test_images_from_several_angles PASSED
+tests/test_platform.py::test_file_that_is_no_image_is_refused PASSED
+tests/test_platform.py::test_connect_channel_and_encrypted_tokens PASSED
+tests/test_platform.py::test_sign_in_with_wrong_state_is_refused PASSED
+tests/test_platform.py::test_disconnect_deletes_and_revokes PASSED
+tests/test_platform.py::test_r2_signature_matches_amazons_example PASSED
+tests/test_platform.py::test_video_is_stored_and_previewed PASSED
+tests/test_platform.py::test_text_and_thumbnail_are_filled_in PASSED
+tests/test_platform.py::test_wrong_video_file_is_refused PASSED
+tests/test_platform.py::test_delete_video_also_deletes_it_in_r2 PASSED
+tests/test_platform.py::test_wrong_r2_key_gives_a_clear_error PASSED
+tests/test_platform.py::test_local_time_is_stored_as_utc PASSED
+tests/test_platform.py::test_past_time_is_refused PASSED
+tests/test_platform.py::test_nothing_is_published_before_the_time PASSED
+tests/test_platform.py::test_background_loop_publishes_without_a_person PASSED
+tests/test_platform.py::test_two_workers_never_publish_twice PASSED
+tests/test_platform.py::test_video_arrives_with_all_details PASSED
+tests/test_platform.py::test_broken_upload_continues_where_it_stopped PASSED
+tests/test_platform.py::test_lost_answer_does_not_publish_twice PASSED
+tests/test_platform.py::test_program_stopped_in_the_middle PASSED
+tests/test_platform.py::test_stops_after_four_tries_and_can_be_repeated PASSED
+tests/test_platform.py::test_r2_problem_is_tried_again PASSED
+tests/test_platform.py::test_daily_limit_waits_for_the_next_day PASSED
+tests/test_platform.py::test_ended_permission_asks_to_connect_again PASSED
+tests/test_platform.py::test_old_access_token_is_renewed PASSED
+tests/test_platform.py::test_different_visibility_is_reported PASSED
+tests/test_platform.py::test_thumbnail_problem_does_not_fail_the_video PASSED
+tests/test_platform.py::test_busy_thumbnail_is_tried_again_without_a_second_video PASSED
+tests/test_platform.py::test_edit_and_delete_a_scheduled_video PASSED
+tests/test_platform.py::test_running_upload_cannot_be_changed_or_deleted PASSED
+tests/test_platform.py::test_dashboard_counts_every_status PASSED
+tests/test_platform.py::test_youtube_text_limits[good] PASSED
+tests/test_platform.py::test_youtube_text_limits[no title] PASSED
+tests/test_platform.py::test_youtube_text_limits[long title] PASSED
+tests/test_platform.py::test_youtube_text_limits[sign <] PASSED
+tests/test_platform.py::test_youtube_text_limits[long description] PASSED
+tests/test_platform.py::test_youtube_text_limits[long tags] PASSED
+tests/test_platform.py::test_missing_keys_are_named PASSED
+
+============================= 43 passed in 12.15s ==============================

@@ -1,0 +1,14 @@
+{% macro hidden() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro status(p) %}<span class="st {{ p.status }}">{{ p.status }}</span>{% if p.status == 'pending' and p.progress %} <progress max="100" value="{{ p.progress }}"></progress>{% endif %}{% endmacro %}
+{% macro texts(v) %}
+<label>Title<input name="title" value="{{ v.title }}" maxlength="100" required></label>
+<label>Description<textarea name="description" rows="6">{{ v.description }}</textarea></label>
+<label>Tags <small>separated by commas</small><input name="tags" value="{{ v.tags }}" maxlength="700"></label>
+<label>Visibility<select name="visibility">{% for x in visibility %}<option value="{{ x }}"{{ ' selected' if v.visibility == x }}>{{ x|capitalize }}</option>{% endfor %}</select></label>
+{% endmacro %}
+{% macro product(p) %}
+<label>Product name<input name="name" value="{{ p.name if p }}" maxlength="90" required></label>
+<div class="two"><label>Brand<input name="brand" value="{{ p.brand if p }}" maxlength="60"></label><label>Category<input name="category" value="{{ p.category if p }}" maxlength="60"></label>
+<label>Price<input name="price" value="{{ p.price if p }}" maxlength="40" placeholder="Rs. 1,200"></label><label>Order link<input name="link" type="url" value="{{ p.link if p }}" maxlength="300" placeholder="https://"></label></div>
+<label>Product details<textarea name="details" rows="4" maxlength="3000">{{ p.details if p }}</textarea></label>
+{% endmacro %}

@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}YouTube{% endblock %}{% block body %}
+<h1>YouTube channels</h1><p class="sub">You sign in on Google's own page. This website never sees your Google password. It only gets permission to upload videos and read the channel name.</p>
+<section class="box">{% for c in rows %}<div class="row"><span><b>{{ c.title }}</b><br><small>{{ c.youtube_id }}, {{ c.n }} scheduled</small></span><span class="line"><span class="st {{ 'successful' if c.ok else 'failed' }}">{{ 'connected' if c.ok else 'connect again' }}</span>
+<form method="post" action="{{ url_for('disconnect', i=c.id) }}">{{ hidden() }}<button class="plain red" data-ask="Disconnect this channel? Its scheduled videos will need a new channel.">Disconnect</button></form></span></div>{% else %}<p>No channel is connected yet.</p>{% endfor %}
+<form method="post" action="{{ url_for('connect') }}">{{ hidden() }}<button class="btn">Connect {{ 'another' if rows else 'a YouTube' }} channel</button></form></section>{% endblock %}

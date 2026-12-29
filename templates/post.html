@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}{{ p.title }}{% endblock %}{% block body %}
+<p class="sub"><a href="{{ url_for('dashboard') }}">Dashboard</a></p><h1>{{ p.title }}</h1>
+<div class="split"><div id="live" data-stamp="{{ stamp }}" data-one="{{ p.id }}"><section class="box"><h2>Publishing status</h2><p>{{ status(p) }}</p>
+<dl><dt>Channel</dt><dd>{{ p.channel_title }}</dd><dt>Time</dt><dd>{{ p.publish_at|when }}</dd>{% if p.finished %}<dt>Finished</dt><dd>{{ p.finished|when }}</dd>{% endif %}<dt>Visibility</dt><dd>{{ p.actual_visibility or p.visibility }}</dd>
+{% if p.youtube_id %}<dt>Link</dt><dd><a href="{{ youtube_site }}{{ p.youtube_id }}" target="_blank" rel="noopener">{{ youtube_site }}{{ p.youtube_id }}</a></dd>{% endif %}</dl>{% if p.message %}<p class="msg {{ 'bad' if p.status == 'failed' else 'note' }}">{{ p.message }}</p>{% endif %}
+{% if p.status != 'pending' %}<div class="line">{% if p.status != 'successful' %}<form method="post" action="{{ url_for('post_now', i=p.id) }}">{{ hidden() }}<button class="btn"{% if p.status == 'scheduled' %} data-ask="Publish this video to YouTube now?"{% endif %}>{{ 'Try again now' if p.status == 'failed' else 'Publish now' }}</button></form>{% endif %}
+<form method="post" action="{{ url_for('post_delete', i=p.id) }}">{{ hidden() }}<button class="btn second" data-ask="Delete this entry?">Delete</button></form></div>{% endif %}</section>
+<section class="box"><h2>History</h2><ul class="log">{% for h in history %}<li><small>{{ h.at|when('%d %b, %I:%M:%S %p') }}</small>{{ h.text }}</li>{% endfor %}</ul></section></div>
+<div><section class="box"><h2>Preview</h2><video controls preload="metadata" src="{{ url_for('file', kind='video', i=p.video_id) }}"></video></section>
+{% if p.status in ('scheduled', 'failed') %}<form method="post" class="box">{{ hidden() }}<h2>Edit</h2>{{ texts(p) }}
+<label>YouTube channel<select name="channel">{% for c in channels %}<option value="{{ c.id }}"{{ ' selected' if c.id == p.channel_id }}>{{ c.title }}</option>{% endfor %}</select></label>
+<label>Date and time <small>{{ user.timezone }}</small><input type="datetime-local" name="at" value="{{ at }}" required></label><button class="btn">Save and schedule</button></form>{% endif %}</div></div>{% endblock %}

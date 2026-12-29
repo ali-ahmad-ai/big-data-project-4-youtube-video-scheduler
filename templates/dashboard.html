@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}Dashboard{% endblock %}{% block body %}
+<h1>Dashboard</h1><p class="sub">Times are in {{ user.timezone }}.</p>
+<div id="live" data-stamp="{{ stamp }}">
+<div class="counts">{% for s in statuses %}<a href="{{ url_for('dashboard', status=None if chosen == s else s) }}" class="{{ s }}"{% if chosen == s %} aria-current="true"{% endif %}><b>{{ count[s] }}</b>{{ s|capitalize }}</a>{% endfor %}</div>
+{% if not steps|map(attribute=2)|min %}<section class="box"><h2>Start here</h2><ol class="steps">{% for t, u, ok in steps %}<li class="{{ 'ok' if ok }}"><a href="{{ u }}">{{ t }}</a>{{ ' (done)' if ok }}</li>{% endfor %}</ol></section>{% endif %}
+<section class="box"><h2>Next 7 days</h2><div class="week">{% for d, items in week %}<div><h3>{{ d.strftime('%a %d') }}</h3>{% for p in items %}<a class="slot {{ p.status }}" href="{{ url_for('post', i=p.id) }}"><b>{{ p.publish_at|when('%I:%M %p') }}</b>{{ p.title }}</a>{% else %}<span class="none">Free</span>{% endfor %}</div>{% endfor %}</div></section>
+<section class="box"><h2>{{ chosen|capitalize if chosen else 'All' }} videos</h2>
+{% if rows %}<div class="scroll"><table><tr><th>Video</th><th>Channel</th><th>Date and time</th><th>Status</th><th></th></tr>
+{% for p in rows %}<tr><td><a href="{{ url_for('post', i=p.id) }}">{{ p.title }}</a><br><small>{{ p.project }}</small></td><td>{{ p.channel_title }}</td><td>{{ p.publish_at|when }}</td><td>{{ status(p) }}{% if p.message %}<br><small>{{ p.message }}</small>{% endif %}</td>
+<td>{% if p.youtube_id %}<a href="{{ youtube_site }}{{ p.youtube_id }}" target="_blank" rel="noopener">Watch on YouTube</a>{% elif p.status in ('scheduled', 'failed') %}<a href="{{ url_for('post', i=p.id) }}">{{ 'Edit' if p.status == 'scheduled' else 'Fix' }}</a>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="sub">Nothing here yet. Open a video and choose a date and time.</p>{% endif %}</section></div>{% endblock %}

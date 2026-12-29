@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% from "_parts.html" import hidden, status, texts, product with context %}{% block title %}{{ v.title }}{% endblock %}{% block body %}
+<p class="sub"><a href="{{ url_for('project', i=v.project_id) }}">{{ v.project }}</a></p><h1>{{ v.title }}</h1>
+<div class="split"><div><section class="box"><h2>Preview</h2><video controls preload="metadata" src="{{ url_for('file', kind='video', i=v.id) }}"></video><p class="sub">{{ v.filename }}, {{ v.size|size }}</p></section>
+<section class="box"><h2>Schedule</h2>{% if channels %}<form method="post" action="{{ url_for('schedule', i=v.id) }}">{{ hidden() }}
+<label>YouTube channel<select name="channel">{% for c in channels %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
+<label>Date and time <small>{{ user.timezone }}</small><input type="datetime-local" name="at" value="{{ soon }}"></label>
+<div class="line"><button class="btn">Schedule</button><button class="btn second" name="do" value="now" data-ask="Publish this video to YouTube now?">Publish now</button></div><p class="sub">The saved title, description, tags, visibility and thumbnail are used.</p></form>
+{% else %}<p>Connect a YouTube channel before you choose a time.</p><a class="btn" href="{{ url_for('accounts') }}">Connect YouTube</a>{% endif %}
+{% for p in posts %}<p class="row"><a href="{{ url_for('post', i=p.id) }}">{{ p.publish_at|when }}</a>{{ status(p) }}</p>{% endfor %}</section></div>
+<div><form method="post" class="box">{{ hidden() }}<h2>YouTube details</h2>{{ texts(v) }}
+<label class="tick"><input type="checkbox" name="kids"{{ ' checked' if v.kids }}> Made for children</label><label class="tick"><input type="checkbox" name="ai"{{ ' checked' if v.ai }}> Contains realistic content made with AI</label><button class="btn">Save details</button></form>
+<section class="box"><h2>Thumbnail</h2>{% if v.thumb %}<img class="wide" src="{{ url_for('file', kind='thumb', i=v.id) }}?{{ v.thumb[-10:] }}" alt="Current thumbnail">{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('thumbnail', i=v.id) }}">{{ hidden() }}{% if images %}<div class="pick">{% for m in images %}<button name="image" value="{{ m.id }}" title="Use {{ m.angle }}"><img src="{{ url_for('file', kind='image', i=m.id) }}" alt="{{ m.angle }}"></button>{% endfor %}</div>{% endif %}
+<div class="line"><input type="file" name="picture" accept="image/*" aria-label="Thumbnail picture"><button class="btn second">Upload picture</button></div></form></section>
+<form method="post" action="{{ url_for('video_delete', i=v.id) }}">{{ hidden() }}<button class="plain red" data-ask="Delete this video and its schedules?">Delete video</button></form></div></div>{% endblock %}
