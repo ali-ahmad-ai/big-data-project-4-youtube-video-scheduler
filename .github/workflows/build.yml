@@ -50,10 +50,10 @@ jobs:
       - name: Start it in Docker
         run: |
           docker build -q -t scheduler .
-          docker run -d --name s -p 5001:5000 scheduler
+          docker run -d --name website -p 5001:5000 scheduler
           sleep 6
-          curl -sf http://localhost:5001 | grep "Upload the product video once" || (docker logs s; exit 1)
-          docker rm -f s
+          curl -sf http://localhost:5001 | grep "Upload the product video once" || (docker logs website; exit 1)
+          docker rm -f website
       - name: Full run in a browser and pictures
         run: python report/shoot.py
       - name: Report
